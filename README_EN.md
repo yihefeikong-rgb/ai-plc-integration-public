@@ -14,9 +14,9 @@ Layer 1: General-Purpose AI Coding Agent (Claude Code / Codex / Gemini CLI / Cur
    ├── Loads Siemens SCL/LAD rules & 25 engineering manuals on demand via AGENTS.md + skills/
    └── Connects to two physically isolated local MCP servers via .mcp.json
           │
-          ├──► tia-mcp/      (Native C# net48 x64 TIA Portal V21 Openness MCP + CartGen)
-          │                  Read-only by default (4 tools); opt-in --allow-write registers 5 guarded L2 write tools
-          │                  Pre-write snapshots + UndoJournal + optimistic lock + auto-rollback on compile errors + F-Block guard
+          ├──► tia-mcp/      (Native C# net48 x64 / net8.0 TIA Portal V21 Openness MCP + CartGen)
+          │                  Read-only by default (5 tools); opt-in --allow-write registers 5 guarded L2 write tools
+          │                  Pre-write snapshots + UndoJournal + optimistic lock + auto-rollback on compile errors + F-Block guard + --fake-session
           │                  Strictly engineering-only — never touches PLC Run/Stop or live IO
           │
           └──► runtime-mcp/  (Strongly typed Python 3.12+, uv + MCPServer + Pydantic + Pyright strict)
@@ -37,26 +37,26 @@ Layer 1: General-Purpose AI Coding Agent (Claude Code / Codex / Gemini CLI / Cur
 │   └── interlock-rules.yml    # Interlock rules, limits, cooldowns, and S7 write address allowlist
 ├── contracts/
 │   ├── ladder_spec.schema.json # LadderSpec JSON Schema contract
-│   ├── tool_annotations.json  # Cross-language single source of truth for all 18 MCP tool annotations
+│   ├── tool_annotations.json  # Cross-language single source of truth for all 19 MCP tool annotations
 │   └── risk_levels.yaml       # L0–L4 risk classification contract
 ├── tia-mcp/                   # Native C# TIA Portal V21 MCP Server
 │   ├── TiaMcp.sln
 │   ├── src/
 │   │   ├── TiaMcp.Contracts/  # DTOs, FailSafeGuard, OptimisticLock, SnapshotManager, OB1 SCL generator
 │   │   ├── TiaMcp.CartGen/    # Native SimaticML V21 LAD XML generator (zero nested third-party repos)
-│   │   └── TiaMcp.Server/     # JSON-RPC 2.0 MCP server, --doctor, --allow-write, Openness V21 session
+│   │   └── TiaMcp.Server/     # JSON-RPC 2.0 MCP server, --doctor, --allow-write, --fake-session, --allow-headless, Openness V21 session
 │   └── tests/TiaMcp.Tests/    # Offline xUnit tests (zero TIA dependency)
 ├── runtime-mcp/               # Unified Python runtime & safety MCP (managed by uv)
 │   ├── pyproject.toml         # ruff + pyright strict + pytest
-│   ├── src/plc_runtime_mcp/   # server / config / safety / drivers / linters / simulators
+│   ├── src/plc_runtime_mcp/   # server / doctor / config / safety / drivers / linters / simulators
 │   └── tests/                 # Safety invariants, tool annotation lock, linter & protocol simulator tests
 └── skills/                    # Standard Agent Skills (replaces ChromaDB RAG)
-    ├── siemens-scl/           # SKILL.md + _rules.md + 22 SCL industry templates
+    ├── siemens-scl/           # SKILL.md + _rules.md + 20 SCL industry templates
     ├── siemens-ladder/        # SKILL.md + ASCII_SPEC_V2 + 21 LAD JSON templates
     └── plc-commissioning/     # SKILL.md + 25 PLC manuals + 25 engineering workflow prompts
 ```
 
-## Converged MCP Tool Surface (116 → 18 Tools)
+## Converged MCP Tool Surface (116 → 19 Tools)
 
 ### A. `tia-mcp` (C#, L0/L1 default; L2 requires `--allow-write`)
 
@@ -66,6 +66,7 @@ Layer 1: General-Purpose AI Coding Agent (Claude Code / Codex / Gemini CLI / Cur
 | `tia_plc_read` | L0 | Yes | `readOnlyHint=true` | Read block list, block source/XML, UDTs, tag tables, watch tables, cross-references |
 | `tia_compile_check` | L0 | Yes | `readOnlyHint=true` | Read-only compile & consistency check with structured errors |
 | `tia_ladder_generate_xml` | L1 | Yes | `readOnlyHint=true` | Generate SimaticML V21 LAD XML & `.io-map.json` via built-in CartGen |
+| `tia_snapshot_list` | L0 | Yes | `readOnlyHint=true` | Read-only query of persistent UndoJournal snapshot metadata (reverse-chronological, without full source) |
 | `tia_block_write` | L2 | No | `destructiveHint=true` | F-Block guard → optimistic lock → snapshot → compile check → auto-rollback on new errors |
 | `tia_tag_write` | L2 | No | `destructiveHint=true` | Safety tag guard + address conflict check + pre-write snapshot |
 | `tia_ob1_wire_fb` | L2 | No | `destructiveHint=true` | Generate MasterIO + MasterIO_DB + OB1 Main SCL and wire FBs safely |
@@ -104,7 +105,13 @@ cd runtime-mcp
 uv sync
 uv run ruff check .
 uv run pyright
-uv run pytest
+uv run pytest --ignore=tests/test_e2e_dual_mcp_stdio.py
+
+# Read-only environment & safety baseline diagnostics (zero side effects, no stdio)
+uv run plc-runtime-mcp --doctor
+
+# Build wheel & sdist distributions
+uv build
 ```
 
 ### 2. C# `tia-mcp`
@@ -115,9 +122,21 @@ cd tia-mcp
 dotnet build TiaMcp.sln
 dotnet test TiaMcp.sln
 
+# In-memory fake session mode (for offline dev and dual-MCP E2E tests without TIA)
+dotnet run --project src/TiaMcp.Server/TiaMcp.Server.csproj --framework net8.0 -- --fake-session
+
 # Optional: link real TIA Portal V21 Openness DLLs via environment variable and run --doctor
+# Attaches to an already-open TIA Portal V21 process by default; pass --allow-headless only to opt in to cold launch
 TIA_INSTALL_DIR="<your TIA Portal V21 install dir>" dotnet build src/TiaMcp.Server/TiaMcp.Server.csproj -f net48
-TIA_INSTALL_DIR="<your TIA Portal V21 install dir>" ./src/TiaMcp.Server/bin/Debug/net48/TiaMcp.Server.exe --doctor
+TIA_INSTALL_DIR="<your TIA Portal V21 安装目录>" ./src/TiaMcp.Server/bin/Debug/net48/TiaMcp.Server.exe --doctor
+```
+
+### 3. Dual-MCP E2E & Makefile Shortcuts
+
+```bash
+make test       # ruff + pyright + Python offline unit tests + dotnet test
+make test-e2e   # Full skills template regression + cross-language dual-MCP Stdio E2E
+make doctor-py  # Run plc-runtime-mcp --doctor read-only check
 ```
 
 ### 3. Client Setup

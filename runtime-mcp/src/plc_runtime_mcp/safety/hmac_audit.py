@@ -337,6 +337,10 @@ class AuditLogger:
             expected_prev = entry_hash
         return True
 
+    def verify_chain(self) -> bool:
+        """verify() 的语义别名：校验整条 HMAC-SHA256 哈希链完整性。"""
+        return self.verify()
+
     def read_logs(
         self, operation: str | None = None, limit: int = 50
     ) -> list[dict[str, Any]]:

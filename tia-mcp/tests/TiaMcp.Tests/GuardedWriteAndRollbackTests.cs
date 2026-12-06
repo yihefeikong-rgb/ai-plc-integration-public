@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
 using TiaMcp.Contracts;
 using TiaMcp.Server.Openness;
 using TiaMcp.Server.Safety;
@@ -315,6 +318,176 @@ namespace TiaMcp.Tests
 
             var ex = TiaOpennessSession.CreateMissingTiaProcessException();
             Assert.Contains("请先打开 TIA Portal V21 工程", ex.Message);
+        }
+
+        [Fact]
+        public void UndoTagSnapshot_RejectsWhenOriginalAddressWasReassigned()
+        {
+            var snapDir = NewSnapshotDir();
+            var session = new FakeTiaSession();
+            session.Tags.Add(new TagInfo
+            {
+                TableName = "Default tag table",
+                Name = "oValveA",
+                DataType = "Bool",
+                LogicalAddress = "%Q0.0",
+            });
+            var pipeline = new GuardedWritePipeline(session, new SnapshotManager(snapDir), "demo_V21.ap21");
+
+            // 1. 将 oValveA 从 %Q0.0 改到 %Q0.1（生成快照 S1）
+            var updateRes = pipeline.WriteTag(new TagWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                Action = "upsert",
+                TableName = "Default tag table",
+                TagName = "oValveA",
+                DataType = "Bool",
+                LogicalAddress = "%Q0.1",
+            });
+            Assert.True(updateRes.Ok);
+
+            // 2. 新标签 oValveB 占用了 %Q0.0
+            var assignRes = pipeline.WriteTag(new TagWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                Action = "upsert",
+                TableName = "Default tag table",
+                TagName = "oValveB",
+                DataType = "Bool",
+                LogicalAddress = "%Q0.0",
+            });
+            Assert.True(assignRes.Ok);
+
+            // 3. 回滚 S1 尝试恢复 oValveA 到 %Q0.0 → 必须检测冲突并拒绝，不能覆盖 oValveB
+            var undoRes = pipeline.Undo("demo_V21.ap21", updateRes.SnapshotId);
+            Assert.False(undoRes.Ok);
+            Assert.False(undoRes.Restored);
+            Assert.Equal("UNDO_ADDRESS_CONFLICT", undoRes.Error?.Code);
+            Assert.Equal("%Q0.1", session.Tags.Single(t => t.Name == "oValveA").LogicalAddress);
+            Assert.Equal("%Q0.0", session.Tags.Single(t => t.Name == "oValveB").LogicalAddress);
+        }
+
+        [Fact]
+        public void SnapshotList_ReturnsRecentSnapshotsAndRespectsIncludeUndone()
+        {
+            var snapDir = NewSnapshotDir();
+            var snapshots = new SnapshotManager(snapDir);
+            var session = new FakeTiaSession();
+            var pipeline = new GuardedWritePipeline(session, snapshots, "demo_V21.ap21");
+
+            var s1 = pipeline.WriteBlock(new BlockWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                BlockName = "Block1",
+                Format = "scl",
+                Content = "FUNCTION_BLOCK \"Block1\"\nBEGIN\nEND_FUNCTION_BLOCK",
+            });
+            var s2 = pipeline.WriteBlock(new BlockWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                BlockName = "Block2",
+                Format = "scl",
+                Content = "FUNCTION_BLOCK \"Block2\"\nBEGIN\nEND_FUNCTION_BLOCK",
+            });
+            var s3 = pipeline.WriteBlock(new BlockWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                BlockName = "Block3",
+                Format = "scl",
+                Content = "FUNCTION_BLOCK \"Block3\"\nBEGIN\nEND_FUNCTION_BLOCK",
+            });
+            Assert.True(s1.Ok && s2.Ok && s3.Ok);
+
+            // 将第 2 条标为已回滚
+            var undo2 = pipeline.Undo("demo_V21.ap21", s2.SnapshotId);
+            Assert.True(undo2.Ok);
+
+            var activeList = snapshots.ListSnapshots(limit: 20, includeUndone: false);
+            Assert.True(activeList.Ok);
+            Assert.Equal(2, activeList.TotalCount);
+            Assert.Equal(2, activeList.ReturnedCount);
+            Assert.Equal(new[] { s3.SnapshotId, s1.SnapshotId }, activeList.Snapshots.Select(x => x.SnapshotId).ToArray());
+            Assert.All(activeList.Snapshots, item => Assert.False(item.Undone));
+
+            var allLimited = snapshots.ListSnapshots(limit: 2, includeUndone: true);
+            Assert.Equal(3, allLimited.TotalCount);
+            Assert.Equal(2, allLimited.ReturnedCount);
+            Assert.Equal(new[] { s3.SnapshotId, s2.SnapshotId }, allLimited.Snapshots.Select(x => x.SnapshotId).ToArray());
+            Assert.True(allLimited.Snapshots[1].Undone);
+
+            // 验证返回的 JSON 不包含源码字段
+            var serialized = JsonSerializer.Serialize(activeList);
+            Assert.DoesNotContain("END_FUNCTION_BLOCK", serialized);
+            Assert.DoesNotContain("payloadFile", serialized);
+        }
+
+        [Fact]
+        public void GuardedWritePipeline_AppendsAuditJournalForWritesAndUndos()
+        {
+            var snapDir = NewSnapshotDir();
+            var snapshots = new SnapshotManager(snapDir);
+            var session = new FakeTiaSession();
+            var pipeline = new GuardedWritePipeline(session, snapshots, "demo_V21.ap21");
+
+            // 1. 被 F-Block 拦截
+            var rejected = pipeline.WriteBlock(new BlockWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                BlockName = "F_SafetyStop",
+                Format = "scl",
+                Content = "// blocked",
+            });
+            Assert.False(rejected.Ok);
+
+            // 2. 合法块写入
+            var blockOk = pipeline.WriteBlock(new BlockWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                BlockName = "ConveyorFB",
+                Format = "scl",
+                Content = "FUNCTION_BLOCK \"ConveyorFB\"\nBEGIN\nEND_FUNCTION_BLOCK",
+            });
+            Assert.True(blockOk.Ok);
+
+            // 3. 标签写入
+            var tagOk = pipeline.WriteTag(new TagWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                Action = "upsert",
+                TagName = "oPump",
+                DataType = "Bool",
+                LogicalAddress = "%Q0.2",
+            });
+            Assert.True(tagOk.Ok);
+
+            // 4. OB1 挂载
+            var ob1Ok = pipeline.WireFbToOb1(new Ob1WireRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                FbNames = new List<string> { "ConveyorFB" },
+            });
+            Assert.True(ob1Ok.Ok);
+
+            // 5. Undo 回滚
+            var undoOk = pipeline.Undo("demo_V21.ap21", ob1Ok.SnapshotId);
+            Assert.True(undoOk.Ok);
+
+            Assert.True(File.Exists(snapshots.AuditLogPath));
+            var lines = File.ReadAllLines(snapshots.AuditLogPath, Encoding.UTF8)
+                .Where(l => !string.IsNullOrWhiteSpace(l))
+                .ToList();
+            Assert.True(lines.Count >= 10);
+
+            var entries = lines
+                .Select(l => JsonSerializer.Deserialize<TiaAuditRecord>(l, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!)
+                .ToList();
+
+            Assert.Contains(entries, e => e.Operation == "tia_block_write" && e.Phase == "intent" && e.Target == "F_SafetyStop");
+            Assert.Contains(entries, e => e.Operation == "tia_block_write" && e.Phase == "outcome" && e.Ok == false && e.ErrorCode == "FAILSAFE_BLOCK_READONLY");
+            Assert.Contains(entries, e => e.Operation == "tia_block_write" && e.Phase == "outcome" && e.Ok == true && e.SnapshotId == blockOk.SnapshotId);
+            Assert.Contains(entries, e => e.Operation == "tia_tag_write" && e.Phase == "outcome" && e.Ok == true && e.SnapshotId == tagOk.SnapshotId);
+            Assert.Contains(entries, e => e.Operation == "tia_ob1_wire_fb" && e.Phase == "outcome" && e.Ok == true);
+            Assert.Contains(entries, e => e.Operation == "tia_undo" && e.Phase == "outcome" && e.Ok == true && e.RolledBack);
         }
     }
 }

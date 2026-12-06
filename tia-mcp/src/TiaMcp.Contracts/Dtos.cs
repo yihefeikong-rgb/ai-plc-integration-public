@@ -165,6 +165,8 @@ namespace TiaMcp.Contracts
 
     public sealed class BlockLineEdit
     {
+        private string _newText = string.Empty;
+
         [JsonPropertyName("startLine")]
         public int StartLine { get; set; }
 
@@ -172,7 +174,22 @@ namespace TiaMcp.Contracts
         public int EndLine { get; set; }
 
         [JsonPropertyName("newText")]
-        public string NewText { get; set; } = string.Empty;
+        public string NewText
+        {
+            get => _newText;
+            set => _newText = value ?? string.Empty;
+        }
+
+        [JsonPropertyName("replacement")]
+        public string? Replacement
+        {
+            get => null;
+            set
+            {
+                if (value != null)
+                    _newText = value;
+            }
+        }
     }
 
     public sealed class BlockWriteRequest
@@ -359,6 +376,84 @@ namespace TiaMcp.Contracts
 
         [JsonPropertyName("error")]
         public ErrorModel? Error { get; set; }
+    }
+
+    public sealed class SnapshotSummary
+    {
+        [JsonPropertyName("snapshotId")]
+        public string SnapshotId { get; set; } = string.Empty;
+
+        [JsonPropertyName("timestampUtc")]
+        public string TimestampUtc { get; set; } = string.Empty;
+
+        [JsonPropertyName("operation")]
+        public string Operation { get; set; } = string.Empty;
+
+        [JsonPropertyName("targetName")]
+        public string TargetName { get; set; } = string.Empty;
+
+        [JsonPropertyName("format")]
+        public string Format { get; set; } = "scl";
+
+        [JsonPropertyName("existedBefore")]
+        public bool ExistedBefore { get; set; }
+
+        [JsonPropertyName("contentHash")]
+        public string ContentHash { get; set; } = string.Empty;
+
+        [JsonPropertyName("undone")]
+        public bool Undone { get; set; }
+    }
+
+    public sealed class SnapshotListResult
+    {
+        [JsonPropertyName("ok")]
+        public bool Ok { get; set; } = true;
+
+        [JsonPropertyName("totalCount")]
+        public int TotalCount { get; set; }
+
+        [JsonPropertyName("returnedCount")]
+        public int ReturnedCount { get; set; }
+
+        [JsonPropertyName("includeUndone")]
+        public bool IncludeUndone { get; set; }
+
+        [JsonPropertyName("snapshots")]
+        public List<SnapshotSummary> Snapshots { get; set; } = new List<SnapshotSummary>();
+    }
+
+    public sealed class TiaAuditRecord
+    {
+        [JsonPropertyName("timestampUtc")]
+        public string TimestampUtc { get; set; } = string.Empty;
+
+        [JsonPropertyName("phase")]
+        public string Phase { get; set; } = "outcome";
+
+        [JsonPropertyName("operation")]
+        public string Operation { get; set; } = string.Empty;
+
+        [JsonPropertyName("target")]
+        public string Target { get; set; } = string.Empty;
+
+        [JsonPropertyName("projectPath")]
+        public string ProjectPath { get; set; } = string.Empty;
+
+        [JsonPropertyName("ok")]
+        public bool? Ok { get; set; }
+
+        [JsonPropertyName("errorCode")]
+        public string? ErrorCode { get; set; }
+
+        [JsonPropertyName("errorMessage")]
+        public string? ErrorMessage { get; set; }
+
+        [JsonPropertyName("snapshotId")]
+        public string? SnapshotId { get; set; }
+
+        [JsonPropertyName("rolledBack")]
+        public bool RolledBack { get; set; }
     }
 
     public sealed class DoctorCheckItem

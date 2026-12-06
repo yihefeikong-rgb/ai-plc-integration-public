@@ -18,6 +18,15 @@ namespace TiaMcp.Server
         public string? TiaInstallDir { get; set; }
         public string DeviceName { get; set; } = "S7-1500/ET200MP station_1";
 
+        public string ResolveProjectPath(string? overridePath)
+        {
+            if (!string.IsNullOrWhiteSpace(overridePath))
+                return overridePath!.Trim();
+            if (!string.IsNullOrWhiteSpace(ProjectPath))
+                return ProjectPath!;
+            return FakeSession ? Contracts.CommandValidator.ApprovedProjectFileName : string.Empty;
+        }
+
         public static CliOptions Parse(string[] args, Func<string, string?>? getEnv = null)
         {
             var env = getEnv ?? Environment.GetEnvironmentVariable;

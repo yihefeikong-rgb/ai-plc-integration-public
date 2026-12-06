@@ -17,7 +17,7 @@ namespace TiaMcp.Server.Tools
 
         public ProjectInspectResult Inspect(string? projectPath)
         {
-            var resolved = ResolveProjectPath(projectPath);
+            var resolved = _options.ResolveProjectPath(projectPath);
             var (ok, err) = CommandValidator.ValidateProjectPath(resolved, _options.ProjectPath);
             if (!ok)
                 throw new ArgumentException(err);
@@ -26,7 +26,7 @@ namespace TiaMcp.Server.Tools
 
         public SaveOrArchiveResult SaveOrArchive(string? projectPath, string action, string? archiveDir)
         {
-            var resolved = ResolveProjectPath(projectPath);
+            var resolved = _options.ResolveProjectPath(projectPath);
             var (ok, err) = CommandValidator.ValidateProjectPath(resolved, _options.ProjectPath);
             if (!ok)
             {
@@ -38,15 +38,6 @@ namespace TiaMcp.Server.Tools
                 };
             }
             return _session.SaveOrArchive(resolved, action, archiveDir);
-        }
-
-        private string ResolveProjectPath(string? overridePath)
-        {
-            if (!string.IsNullOrWhiteSpace(overridePath))
-                return overridePath!.Trim();
-            if (!string.IsNullOrWhiteSpace(_options.ProjectPath))
-                return _options.ProjectPath!;
-            return _options.FakeSession ? CommandValidator.ApprovedProjectFileName : string.Empty;
         }
     }
 }

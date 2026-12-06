@@ -238,6 +238,14 @@ class InterlockRuleStore:
         return resolved if resolved is not None else symbol
 
     @property
+    def rules(self) -> tuple[InterlockRule, ...]:
+        return tuple(self._rules)
+
+    @property
+    def s7_write_addresses(self) -> dict[str, S7AddressMapping]:
+        return dict(self._s7_addresses)
+
+    @property
     def safety_bit_addresses(self) -> dict[str, SafetyBitAddressConfig]:
         return dict(self._safety_bit_addresses)
 

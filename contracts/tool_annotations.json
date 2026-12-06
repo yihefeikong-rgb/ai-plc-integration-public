@@ -45,6 +45,16 @@
             "openWorldHint": false
           }
         },
+        "tia_snapshot_list": {
+          "risk_level": "L0",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
         "tia_block_write": {
           "risk_level": "L2",
           "default_registered": false,

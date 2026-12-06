@@ -6,7 +6,7 @@
 
 本仓库采用极简双 MCP 物理边界拆分架构（零前端工作台、零 FastAPI 后端、零 ChromaDB）：
 
-- **`tia-mcp/`（纯 C#，`net48` x64）**：原生 Siemens TIA Portal V21 Openness MCP Server + `TiaMcp.CartGen`。负责工程只读检查、块/标签/UDT/交叉引用读取、LAD SimaticML XML 生成、受控块导入（写前快照 + 编译校验 + 新增错误自动回滚 + F-Block 禁写 + OB1 挂载 FB）。**严禁接触 PLC 运行态 Run/Stop 或 IO 实时写入。**
+- **`tia-mcp/`（纯 C#，`net48` x64 / `net8.0`）**：原生 Siemens TIA Portal V21 Openness MCP Server + `TiaMcp.CartGen`。负责工程只读检查、块/标签/UDT/交叉引用读取、快照列表查询、LAD SimaticML XML 生成、受控块导入（写前快照 + 编译校验 + 新增错误自动回滚 + F-Block 禁写 + OB1 挂载 FB），支持 `--fake-session` 内存仿真与 `--allow-headless` 可选冷启动。**严禁接触 PLC 运行态 Run/Stop 或 IO 实时写入。**
 - **`runtime-mcp/`（强类型 Python 3.12+，`uv` + `FastMCP` + `Pydantic` + `Pyright strict`）**：统一运行态协议通信（S7 / OPC UA / Modbus TCP / 三菱 MC / PLCSIM Advanced / Factory I/O）、确定性 `SafetyGate` 安全护栏、`scl_lint` / `lad_ast` / `ladder_validator` 静态检查器与本地离线协议仿真器。
 - **`contracts/`**：跨语言唯一契约真相源（`ladder_spec.schema.json`、`tool_annotations.json`、`risk_levels.yaml`）。
 - **`config/`**：纯环境变量驱动的受控目标与互锁规则（`target.example.yaml`、`interlock-rules.yml`），**仓库内严禁硬编码本机绝对路径**。
@@ -25,14 +25,15 @@
 
 ## 3. 默认只读与写闸门
 
-- `tia-mcp` 默认仅注册 **4 个只读/离线工具**（`tia_project_inspect`、`tia_plc_read`、`tia_compile_check`、`tia_ladder_generate_xml`）。显式传入 `--allow-write` 后才注册 5 个 L2 工程写入工具（全部标记 `destructiveHint=true`）。
-- `runtime-mcp` 默认仅注册 **7 个只读/离线工具**（`plc_lint_scl`、`plc_validate_ladder`、`plc_probe`、`plc_read_tags`、`plc_browse_nodes`、`plc_plcsim_status`、`plc_safety_status`）。显式设置 `PLC_ALLOW_WRITE=true` 后才注册 `plc_write_tags_safe` 与 `plc_plcsim_control`（L3 隔离仿真）。
+- `tia-mcp` 默认仅注册 **5 个只读/离线工具**（`tia_project_inspect`、`tia_plc_read`、`tia_compile_check`、`tia_ladder_generate_xml`、`tia_snapshot_list`）。显式传入 `--allow-write` 后才注册 **5 个 L2 工程写入工具**（`tia_block_write`、`tia_tag_write`、`tia_ob1_wire_fb`、`tia_project_save_or_archive`、`tia_undo`，全部标记 `destructiveHint=true`）。
+  - 启动参数补充：`--fake-session` 启用内存仿真 TIA V21 工程会话（供无 TIA 环境与离线 CI）；默认仅 attach 已打开的 TIA V21 进程，仅显式传入 `--allow-headless` 时才允许无界面冷启动。
+- `runtime-mcp` 默认仅注册 **7 个只读/离线工具**（`plc_lint_scl`、`plc_validate_ladder`、`plc_probe`、`plc_read_tags`、`plc_browse_nodes`、`plc_plcsim_status`、`plc_safety_status`）。显式设置 `PLC_ALLOW_WRITE=true` 后才注册 **2 个 L3 隔离仿真写入工具**（`plc_write_tags_safe`、`plc_plcsim_control`）。
 - **L4 真实产线设备默认硬禁用**。
 - 启动 TIA Portal、PLCSIM Advanced、Factory I/O 或任何真实写操作前，必须先获得用户明确授权；验收报告严格区分静态离线通过与真机/仿真动态结果。
 
 ## 4. 推荐 Agent 工程工作流
 
-1. **编写 SCL**：读取 `skills/siemens-scl/SKILL.md` 及对应模板 → 生成 SCL 代码 → 调用 `plc_lint_scl` 静态校验至 0 违规 →（如已开启 `--allow-write`）调用 `tia_block_write`（自动快照 + 编译检查 + 新增错误自动回滚）→ 调用 `tia_ob1_wire_fb` 挂载到 OB1。
+1. **编写 SCL**：读取 `skills/siemens-scl/SKILL.md` 及对应模板 → 生成 SCL 代码 → 调用 `plc_lint_scl` 静态校验至 0 违规 →（如已开启 `--allow-write`）调用 `tia_block_write`（自动快照 + 编译检查 + 新增错误自动回滚）→ 调用 `tia_ob1_wire_fb` 挂载到 OB1（必要时可用 `tia_snapshot_list` 与 `tia_undo` 查看和恢复快照）。
 2. **编写 LAD**：读取 `skills/siemens-ladder/SKILL.md` 及 JSON 模板 → 生成 LadderSpec JSON → 调用 `plc_validate_ladder` 校验 Schema + 语义安全（急停/过载/正反转互锁/防双线圈） → 调用 `tia_ladder_generate_xml` 生成 SimaticML XML → 受控导入。
 3. **运行态调试**：先调用 `plc_probe` / `plc_read_tags` / `plc_safety_status` 做只读排查 → 参考 `skills/plc-commissioning/SKILL.md` → 如需仿真写入，必须走 `plc_write_tags_safe`。
 
@@ -44,7 +45,9 @@ cd runtime-mcp
 uv sync --extra dev
 uv run ruff check .
 uv run pyright
-uv run pytest
+uv run pytest --ignore=tests/test_e2e_dual_mcp_stdio.py
+# 只读环境与安全状态自检（不启动 stdio）
+uv run plc-runtime-mcp --doctor
 
 # C# tia-mcp（.NET SDK）
 cd tia-mcp
@@ -52,6 +55,13 @@ dotnet build TiaMcp.sln
 dotnet test TiaMcp.sln
 # 环境自检（只读，不启动 TIA GUI）
 ./src/TiaMcp.Server/bin/Debug/net48/TiaMcp.Server.exe --doctor
+# 无 TIA 环境离线仿真（Stdio MCP）
+dotnet run --project src/TiaMcp.Server/TiaMcp.Server.csproj --framework net8.0 -- --fake-session
+
+# 全仓 Makefile 捷径（需安装 make）
+make test
+make test-e2e
+make doctor-py
 ```
 
 ## 6. 仓库协作纪律

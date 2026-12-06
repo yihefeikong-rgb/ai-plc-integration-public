@@ -8,8 +8,10 @@ L4 真实产线写入默认硬禁用。
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -21,6 +23,7 @@ from plc_runtime_mcp.config import (
     TargetConfigurationError,
     validate_control_target,
 )
+from plc_runtime_mcp.doctor import run_doctor
 from plc_runtime_mcp.drivers import (
     FactoryIoDriver,
     MelsecDriver,
@@ -460,11 +463,33 @@ def create_server(
     return server, ctx
 
 
-def main() -> None:
-    """CLI 入口（stdio MCP 传输）。"""
+def _build_cli_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="plc-runtime-mcp",
+        description="AI-PLC v2 统一运行态协议与 SafetyGate 安全护栏 MCP Server",
+    )
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help="只读执行环境与安全配置诊断并输出 JSON 报告（不启动 stdio）",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI 入口（支持 --doctor 只读自检与默认 stdio MCP 传输）。"""
+    parser = _build_cli_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.doctor:
+        report = run_doctor()
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if report.get("ready") else 1
+
     server, _ = create_server()
     server.run()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

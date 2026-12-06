@@ -22,6 +22,10 @@ jobs:
         run: uv run pyright
       - name: Pytest offline unit & safety suite
         run: uv run pytest -v --ignore=tests/test_e2e_dual_mcp_stdio.py
+      - name: Run runtime-mcp doctor check
+        run: uv run plc-runtime-mcp --doctor
+      - name: Build wheel and sdist packages
+        run: uv build
 
   tia-mcp:
     runs-on: windows-latest

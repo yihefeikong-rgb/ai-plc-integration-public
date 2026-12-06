@@ -20,11 +20,7 @@ namespace TiaMcp.Server.Tools
 
         public PlcReadResult Read(string? projectPath, string kind, string? name = null)
         {
-            var resolved = !string.IsNullOrWhiteSpace(projectPath)
-                ? projectPath!.Trim()
-                : (!string.IsNullOrWhiteSpace(_options.ProjectPath)
-                    ? _options.ProjectPath!
-                    : (_options.FakeSession ? CommandValidator.ApprovedProjectFileName : string.Empty));
+            var resolved = _options.ResolveProjectPath(projectPath);
             var (ok, err) = CommandValidator.ValidateProjectPath(resolved, _options.ProjectPath);
             if (!ok)
                 throw new ArgumentException(err);

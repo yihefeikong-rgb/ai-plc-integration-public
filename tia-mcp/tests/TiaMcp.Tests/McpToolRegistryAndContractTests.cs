@@ -38,11 +38,12 @@ namespace TiaMcp.Tests
             var tools = registry.ListTools();
             var names = tools.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
 
-            Assert.Equal(4, tools.Count);
+            Assert.Equal(5, tools.Count);
             Assert.Contains("tia_project_inspect", names);
             Assert.Contains("tia_plc_read", names);
             Assert.Contains("tia_compile_check", names);
             Assert.Contains("tia_ladder_generate_xml", names);
+            Assert.Contains("tia_snapshot_list", names);
 
             Assert.DoesNotContain("tia_block_write", names);
             Assert.DoesNotContain("tia_tag_write", names);
@@ -112,7 +113,7 @@ namespace TiaMcp.Tests
             using (var listDoc = JsonDocument.Parse(listResp!))
             {
                 var toolsArr = listDoc.RootElement.GetProperty("result").GetProperty("tools");
-                Assert.Equal(4, toolsArr.GetArrayLength());
+                Assert.Equal(5, toolsArr.GetArrayLength());
             }
 
             var callResp = server.HandleMessage("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"tia_project_inspect\",\"arguments\":{}}}");
@@ -182,6 +183,97 @@ namespace TiaMcp.Tests
                 var sc = wireDoc.RootElement.GetProperty("result").GetProperty("structuredContent");
                 Assert.True(sc.GetProperty("ok").GetBoolean());
                 Assert.False(sc.GetProperty("rolledBack").GetBoolean());
+            }
+        }
+
+        [Fact]
+        public void ToolSchemas_IncludeDescriptionsEnumsAndArrayItems()
+        {
+            var tmpDir = Path.Combine(Path.GetTempPath(), $"tiamcp_schema_{Guid.NewGuid():N}");
+            var options = CliOptions.Parse(
+                new[] { "--fake-session", "--allow-write", "--snapshot-dir", tmpDir },
+                _ => null
+            );
+            var session = new TiaMcp.Server.Openness.InMemoryTiaSession(options.DeviceName);
+            var registry = new McpToolRegistry(options, session, new SnapshotManager(tmpDir));
+            var server = new McpProtocolServer(registry);
+
+            var listJson = server.HandleMessage("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");
+            Assert.NotNull(listJson);
+            using var doc = JsonDocument.Parse(listJson!);
+            var tools = doc.RootElement.GetProperty("result").GetProperty("tools")
+                .EnumerateArray()
+                .ToDictionary(el => el.GetProperty("name").GetString()!, el => el, StringComparer.Ordinal);
+
+            Assert.Equal(10, tools.Count);
+
+            // 每个工具的每个属性都必须有非空 description
+            foreach (var kv in tools)
+            {
+                var props = kv.Value.GetProperty("inputSchema").GetProperty("properties");
+                foreach (var prop in props.EnumerateObject())
+                {
+                    Assert.True(
+                        prop.Value.TryGetProperty("description", out var descEl) &&
+                        !string.IsNullOrWhiteSpace(descEl.GetString()),
+                        $"工具 {kv.Key} 参数 {prop.Name} 缺少 description"
+                    );
+                }
+            }
+
+            // tia_plc_read.kind enum
+            var readKinds = tools["tia_plc_read"].GetProperty("inputSchema").GetProperty("properties")
+                .GetProperty("kind").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToList();
+            Assert.Equal(
+                new[] { "blocks", "block_source", "tags", "udts", "watch_tables", "cross_references" },
+                readKinds
+            );
+
+            // tia_block_write.format enum 与 edits items
+            var bwProps = tools["tia_block_write"].GetProperty("inputSchema").GetProperty("properties");
+            var bwFormats = bwProps.GetProperty("format").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToList();
+            Assert.Equal(new[] { "scl", "xml" }, bwFormats);
+
+            var editItemProps = bwProps.GetProperty("edits").GetProperty("items").GetProperty("properties");
+            Assert.True(editItemProps.TryGetProperty("startLine", out _));
+            Assert.True(editItemProps.TryGetProperty("endLine", out _));
+            Assert.True(editItemProps.TryGetProperty("replacement", out _));
+
+            // tia_tag_write.action enum
+            var tagActions = tools["tia_tag_write"].GetProperty("inputSchema").GetProperty("properties")
+                .GetProperty("action").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToList();
+            Assert.Equal(new[] { "upsert", "create", "update", "delete" }, tagActions);
+
+            // tia_project_save_or_archive.action enum
+            var saveActions = tools["tia_project_save_or_archive"].GetProperty("inputSchema").GetProperty("properties")
+                .GetProperty("action").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToList();
+            Assert.Equal(new[] { "save", "archive" }, saveActions);
+
+            // tia_ob1_wire_fb.fbNames items
+            var fbItems = tools["tia_ob1_wire_fb"].GetProperty("inputSchema").GetProperty("properties")
+                .GetProperty("fbNames").GetProperty("items");
+            Assert.Equal("string", fbItems.GetProperty("type").GetString());
+
+            // 实测使用 replacement 字段调用 tia_block_write 行编辑并通过 tia_snapshot_list 查询
+            var editResp = server.HandleMessage(
+                "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"tia_block_write\",\"arguments\":{\"blockName\":\"MotorCtrl_FB\",\"format\":\"scl\",\"edits\":[{\"startLine\":2,\"endLine\":2,\"replacement\":\"TITLE = Edited via replacement field\"}]}}}"
+            );
+            using (var editDoc = JsonDocument.Parse(editResp!))
+            {
+                var sc = editDoc.RootElement.GetProperty("result").GetProperty("structuredContent");
+                Assert.True(sc.GetProperty("ok").GetBoolean());
+            }
+            Assert.Contains("TITLE = Edited via replacement field", session.Blocks["MotorCtrl_FB"].Source);
+
+            var snapResp = server.HandleMessage(
+                "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"tia_snapshot_list\",\"arguments\":{\"limit\":10,\"includeUndone\":false}}}"
+            );
+            using (var snapDoc = JsonDocument.Parse(snapResp!))
+            {
+                var sc = snapDoc.RootElement.GetProperty("result").GetProperty("structuredContent");
+                Assert.True(sc.GetProperty("ok").GetBoolean());
+                Assert.Equal(1, sc.GetProperty("returnedCount").GetInt32());
+                Assert.Equal("MotorCtrl_FB", sc.GetProperty("snapshots")[0].GetProperty("targetName").GetString());
             }
         }
     }

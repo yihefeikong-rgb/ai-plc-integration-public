@@ -14,9 +14,9 @@ Layer 1: 通用 AI Agent 外壳（Claude Code / Codex / Gemini CLI / Cursor）
    ├── 通过 AGENTS.md + skills/ 注入西门子 SCL/LAD 规范与 25 篇工程手册
    └── 通过 .mcp.json 挂载两个职责彻底解耦的本地 MCP Server
           │
-          ├──► tia-mcp/      (纯 C# net48 x64 原生 TIA Portal V21 Openness MCP + CartGen)
-          │                  默认只读（4 工具）；--allow-write 才注册受保护 L2 写工具（5 工具）
-          │                  写前快照 + UndoJournal + 乐观锁 + 编译新增错误自动回滚 + F-Block 禁写
+          ├──► tia-mcp/      (纯 C# net48 x64 / net8.0 原生 TIA Portal V21 Openness MCP + CartGen)
+          │                  默认只读（5 工具）；--allow-write 才注册受保护 L2 写工具（5 工具）
+          │                  写前快照 + UndoJournal + 乐观锁 + 编译新增错误自动回滚 + F-Block 禁写 + --fake-session
           │                  绝对不接触 PLC 运行态 Run/Stop 或实时 IO
           │
           └──► runtime-mcp/  (强类型 Python 3.12+, uv + MCPServer + Pydantic + Pyright strict)
@@ -37,26 +37,26 @@ Layer 1: 通用 AI Agent 外壳（Claude Code / Codex / Gemini CLI / Cursor）
 │   └── interlock-rules.yml    # 互锁规则、数值限幅、冷却时间与 S7 写入白名单
 ├── contracts/
 │   ├── ladder_spec.schema.json # LadderSpec JSON Schema 契约
-│   ├── tool_annotations.json  # 跨语言 MCP 工具注解唯一真相源（18 个工具）
+│   ├── tool_annotations.json  # 跨语言 MCP 工具注解唯一真相源（19 个工具）
 │   └── risk_levels.yaml       # L0–L4 风险分级契约
 ├── tia-mcp/                   # C# 原生 TIA Portal V21 MCP Server
 │   ├── TiaMcp.sln
 │   ├── src/
 │   │   ├── TiaMcp.Contracts/  # DTO、FailSafeGuard、OptimisticLock、SnapshotManager、OB1 生成器
 │   │   ├── TiaMcp.CartGen/    # 原生 SimaticML V21 LAD XML 生成器（无第三方嵌套仓库依赖）
-│   │   └── TiaMcp.Server/     # MCP JSON-RPC 2.0 入口、--doctor、--allow-write、Openness V21
+│   │   └── TiaMcp.Server/     # MCP JSON-RPC 2.0 入口、--doctor、--allow-write、--fake-session、--allow-headless、Openness V21
 │   └── tests/TiaMcp.Tests/    # xUnit 离线单元测试（零 TIA 依赖）
 ├── runtime-mcp/               # Python 统一运行时与安全 MCP（uv 管理）
 │   ├── pyproject.toml         # ruff + pyright strict + pytest
-│   ├── src/plc_runtime_mcp/   # server / config / safety / drivers / linters / simulators
+│   ├── src/plc_runtime_mcp/   # server / doctor / config / safety / drivers / linters / simulators
 │   └── tests/                 # 安全不变量、工具注解锁、Linter 与多协议仿真回归测试
 └── skills/                    # 标准 Agent Skills（彻底替代 ChromaDB RAG）
-    ├── siemens-scl/           # SKILL.md + _rules.md + 22 个 SCL 行业模板
+    ├── siemens-scl/           # SKILL.md + _rules.md + 20 个 SCL 行业模板
     ├── siemens-ladder/        # SKILL.md + ASCII_SPEC_V2 + 21 个 LAD JSON 模板
     └── plc-commissioning/     # SKILL.md + 25 篇 PLC 手册 + 25 个工程场景工作流
 ```
 
-## MCP 工具矩阵（从 116 个收敛至 18 个）
+## MCP 工具矩阵（从 116 个收敛至 19 个）
 
 ### A. `tia-mcp`（C#，默认仅注册 L0/L1，传入 `--allow-write` 才注册 L2）
 
@@ -66,6 +66,7 @@ Layer 1: 通用 AI Agent 外壳（Claude Code / Codex / Gemini CLI / Cursor）
 | `tia_plc_read` | L0 | 是 | `readOnlyHint=true` | 读取块列表、块源码/XML、UDT、标签表、监控表与交叉引用 |
 | `tia_compile_check` | L0 | 是 | `readOnlyHint=true` | 只读编译检查，返回结构化错误列表 |
 | `tia_ladder_generate_xml` | L1 | 是 | `readOnlyHint=true` | 调用内置 CartGen 将 LadderSpec JSON 转为 SimaticML XML |
+| `tia_snapshot_list` | L0 | 是 | `readOnlyHint=true` | 只读查询持久化 UndoJournal 快照列表（按时间倒序返回元数据，不含完整源码） |
 | `tia_block_write` | L2 | 否 | `destructiveHint=true` | F-Block 禁写 → 乐观锁 → 写前快照 → 编译验证 → 新增错误自动回滚 |
 | `tia_tag_write` | L2 | 否 | `destructiveHint=true` | 安全标签拦截 + 地址冲突检查 + 写前快照 |
 | `tia_ob1_wire_fb` | L2 | 否 | `destructiveHint=true` | 自动生成 MasterIO + MasterIO_DB + OB1 Main 并受控导入 |
@@ -104,7 +105,13 @@ cd runtime-mcp
 uv sync
 uv run ruff check .
 uv run pyright
-uv run pytest
+uv run pytest --ignore=tests/test_e2e_dual_mcp_stdio.py
+
+# 只读环境与安全配置自检（零写副作用，不启动 stdio）
+uv run plc-runtime-mcp --doctor
+
+# 校验构建 wheel / sdist 分发包
+uv build
 ```
 
 ### 2. C# `tia-mcp`
@@ -115,9 +122,21 @@ cd tia-mcp
 dotnet build TiaMcp.sln
 dotnet test TiaMcp.sln
 
+# 无 TIA 环境内存仿真启动（供离线开发与双 MCP E2E 验证）
+dotnet run --project src/TiaMcp.Server/TiaMcp.Server.csproj --framework net8.0 -- --fake-session
+
 # 如本机安装了 TIA Portal V21，可通过环境变量链接真实 Openness DLL 构建 net48 并自检
+# 默认仅 attach 已打开的 TIA Portal V21 进程；仅显式传入 --allow-headless 时才允许无界面冷启动
 TIA_INSTALL_DIR="<你的 TIA Portal V21 安装目录>" dotnet build src/TiaMcp.Server/TiaMcp.Server.csproj -f net48
 TIA_INSTALL_DIR="<你的 TIA Portal V21 安装目录>" ./src/TiaMcp.Server/bin/Debug/net48/TiaMcp.Server.exe --doctor
+```
+
+### 3. 全仓跨语言 E2E 与 Makefile 捷径
+
+```bash
+make test       # ruff + pyright + Python 离线单测 + dotnet test
+make test-e2e   # 全量 skills 模板回归 + 跨语言双 MCP Stdio E2E 闭环测试
+make doctor-py  # 运行 plc-runtime-mcp --doctor 只读自检
 ```
 
 ### 3. 在 Claude Code / Codex / Cursor 中挂载
