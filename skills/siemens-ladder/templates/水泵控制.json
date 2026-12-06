@@ -224,7 +224,7 @@
     },
     {
       "title": "水泵输出",
-      "comment": "",
+      "comment": "直接串联急停与过载常闭硬件保护",
       "elements": [
         {
           "type": "normally_open",
@@ -233,6 +233,14 @@
         {
           "type": "normally_open",
           "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStopBtn"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "coil",

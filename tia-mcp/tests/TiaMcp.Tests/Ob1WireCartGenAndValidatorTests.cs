@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Xml.Linq;
 using TiaMcp.CartGen;
 using TiaMcp.Contracts;
 using TiaMcp.Server;
+using TiaMcp.Server.Openness;
 using TiaMcp.Server.Safety;
 using Xunit;
 
@@ -138,6 +141,62 @@ namespace TiaMcp.Tests
             Assert.Equal("V21", report.TiaVersion);
             Assert.False(report.AllowWrite);
             Assert.NotEmpty(report.Checks);
+        }
+
+        [Fact]
+        public void CartGen_GeneratesV21SimaticMlXmlForAllSkillsLadderTemplates()
+        {
+            var repoRoot = FindRepoRoot();
+            var templatesDir = Path.Combine(repoRoot, "skills", "siemens-ladder", "templates");
+            var jsonFiles = Directory.GetFiles(templatesDir, "*.json").OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            Assert.True(jsonFiles.Length >= 21, $"Expected at least 21 LAD templates, got {jsonFiles.Length}");
+
+            foreach (var file in jsonFiles)
+            {
+                var json = File.ReadAllText(file, Encoding.UTF8);
+                var result = SimaticMlGenerator.GenerateFromJson(json);
+                Assert.False(string.IsNullOrWhiteSpace(result.BlockName), file);
+                Assert.True(result.NetworkCount >= 1, file);
+                Assert.Contains("V21", result.SimaticMlXml);
+                var doc = XDocument.Parse(result.SimaticMlXml);
+                Assert.Equal("Document", doc.Root?.Name.LocalName);
+            }
+        }
+
+        [Fact]
+        public void InMemoryTiaSession_CompilesAllSkillsSclTemplatesWithoutErrors()
+        {
+            var repoRoot = FindRepoRoot();
+            var sclDir = Path.Combine(repoRoot, "skills", "siemens-scl", "templates");
+            var sclFiles = Directory.GetFiles(sclDir, "*.scl").OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            Assert.True(sclFiles.Length >= 20, $"Expected at least 20 SCL templates, got {sclFiles.Length}");
+
+            var session = new InMemoryTiaSession();
+            int index = 0;
+            foreach (var file in sclFiles)
+            {
+                var content = File.ReadAllText(file, Encoding.UTF8);
+                session.WriteBlock("demo_V21.ap21", $"TplBlock_{index++}", "scl", content);
+            }
+
+            var report = session.Compile("demo_V21.ap21");
+            Assert.True(report.Success, string.Join("\n", report.Messages.Select(m => $"{m.Path}: {m.Description}")));
+            Assert.Equal(0, report.ErrorCount);
+        }
+
+        private static string FindRepoRoot()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null)
+            {
+                if (Directory.Exists(Path.Combine(dir.FullName, "skills")) &&
+                    Directory.Exists(Path.Combine(dir.FullName, "contracts")))
+                {
+                    return dir.FullName;
+                }
+                dir = dir.Parent;
+            }
+            throw new DirectoryNotFoundException("Unable to locate repository root containing skills/");
         }
     }
 }

@@ -11,6 +11,8 @@ namespace TiaMcp.Server
         public bool Doctor { get; set; }
         public bool ShowHelp { get; set; }
         public bool AllowWrite { get; set; }
+        public bool FakeSession { get; set; }
+        public bool AllowHeadless { get; set; }
         public string? ProjectPath { get; set; }
         public string SnapshotDir { get; set; } = Path.Combine(Directory.GetCurrentDirectory(), ".tia-snapshots");
         public string? TiaInstallDir { get; set; }
@@ -44,6 +46,12 @@ namespace TiaMcp.Server
                         break;
                     case "--allow-write":
                         opts.AllowWrite = true;
+                        break;
+                    case "--fake-session":
+                        opts.FakeSession = true;
+                        break;
+                    case "--allow-headless":
+                        opts.AllowHeadless = true;
                         break;
                     case "--project-path":
                         opts.ProjectPath = RequireValue(args, ref i, "--project-path");

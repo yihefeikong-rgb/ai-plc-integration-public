@@ -10,6 +10,8 @@ from typing import Any, cast
 
 import yaml
 
+from plc_runtime_mcp.config import SafetyBitAddressConfig, parse_safety_bit_addresses
+
 _logger = logging.getLogger(__name__)
 
 _ALLOWED_S7_TYPES: frozenset[str] = frozenset({"bool", "uint8", "int16", "float32"})
@@ -68,13 +70,20 @@ def bit_is_set(value: Any) -> bool:
 class InterlockRuleStore:
     """加载并校验 interlock-rules.yml，缺失或格式异常时保持 loaded=False（fail-closed）。"""
 
-    def __init__(self, rules_path: Path | str) -> None:
+    def __init__(
+        self,
+        rules_path: Path | str,
+        *,
+        safety_bit_overrides: str | dict[str, SafetyBitAddressConfig] | None = None,
+    ) -> None:
         self.path = Path(rules_path)
+        self._safety_bit_overrides = safety_bit_overrides
         self.loaded: bool = False
         self.load_error: str = ""
         self._rules: list[InterlockRule] = []
         self._rules_by_target: dict[str, list[InterlockRule]] = {}
         self._s7_addresses: dict[str, S7AddressMapping] = {}
+        self._safety_bit_addresses: dict[str, SafetyBitAddressConfig] = {}
         self.reload()
 
     def reload(self) -> None:
@@ -83,6 +92,7 @@ class InterlockRuleStore:
         self._rules = []
         self._rules_by_target = {}
         self._s7_addresses = {}
+        self._safety_bit_addresses = {}
 
         if not self.path.exists():
             self.load_error = f"互锁规则文件不存在: {self.path}"
@@ -171,14 +181,27 @@ class InterlockRuleStore:
                     address=norm, target=target_name.strip(), value_type=val_type
                 )
 
+            parsed_safety_bits = parse_safety_bit_addresses(
+                raw_data.get("safety_bit_addresses")
+            )
+            if isinstance(self._safety_bit_overrides, str):
+                if self._safety_bit_overrides.strip():
+                    parsed_safety_bits.update(
+                        parse_safety_bit_addresses(self._safety_bit_overrides)
+                    )
+            elif self._safety_bit_overrides is not None:
+                parsed_safety_bits.update(self._safety_bit_overrides)
+
             self._rules = parsed_rules
             self._rules_by_target = by_target
             self._s7_addresses = parsed_addrs
+            self._safety_bit_addresses = parsed_safety_bits
             self.loaded = True
         except Exception as exc:
             self._rules = []
             self._rules_by_target = {}
             self._s7_addresses = {}
+            self._safety_bit_addresses = {}
             self.loaded = False
             self.load_error = str(exc)
             _logger.error("加载互锁规则失败（fail-closed）: %s", exc)
@@ -204,6 +227,19 @@ class InterlockRuleStore:
         except ValueError:
             return None
         return self._s7_addresses.get(norm)
+
+    def resolve_safety_bit(
+        self, symbol: str, *, protocol: str | None = None
+    ) -> str:
+        entry = self._safety_bit_addresses.get(symbol.strip().upper())
+        if entry is None:
+            return symbol
+        resolved = entry.resolve(protocol)
+        return resolved if resolved is not None else symbol
+
+    @property
+    def safety_bit_addresses(self) -> dict[str, SafetyBitAddressConfig]:
+        return dict(self._safety_bit_addresses)
 
 
 class EstopLatch:

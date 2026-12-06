@@ -29,6 +29,7 @@ from plc_runtime_mcp.drivers import (
     PlcsimDriver,
     ProtocolDriver,
     S7Driver,
+    is_opcua_node_id,
     node_id_to_tag_name,
     parse_s7_write_value,
 )
@@ -86,14 +87,29 @@ def build_runtime_context(
     factory_io = FactoryIoDriver(settings=cfg)
 
     def _default_bit_reader(bit_name: str) -> bool | None:
+        if is_opcua_node_id(bit_name):
+            return opcua.read_safety_bit_sync(bit_name)
         val = s7.read_safety_bit_sync(bit_name)
         if val is not None:
             return val
         return opcua.read_safety_bit_sync(bit_name)
 
-    gate = safety_gate or SafetyGate(settings=cfg, bit_reader=_default_bit_reader)
+    async def _default_async_bit_reader(bit_name: str) -> bool | None:
+        if is_opcua_node_id(bit_name):
+            return await opcua.read_safety_bit_async(bit_name)
+        val = s7.read_safety_bit_sync(bit_name)
+        if val is not None:
+            return val
+        return await opcua.read_safety_bit_async(bit_name)
+
+    gate = safety_gate or SafetyGate(
+        settings=cfg,
+        bit_reader=_default_bit_reader,
+        async_bit_reader=_default_async_bit_reader,
+    )
     if safety_gate is None:
         gate.set_bit_reader(_default_bit_reader)
+        gate.set_async_bit_reader(_default_async_bit_reader)
 
     return RuntimeContext(
         settings=cfg,

@@ -17,6 +17,10 @@ namespace TiaMcp.Tests
         public List<TagInfo> Tags { get; } = new List<TagInfo>();
         public List<UdtInfo> Udts { get; } = new List<UdtInfo>();
         public List<string> WatchTables { get; } = new List<string> { "Watch table_1" };
+        public int WriteBlockCalls { get; private set; }
+        public int DeleteBlockCalls { get; private set; }
+        public int UpsertTagCalls { get; private set; }
+        public int DeleteTagCalls { get; private set; }
 
         public ProjectInspectResult InspectProject(string projectPath, bool readOnlyMode) =>
             new ProjectInspectResult
@@ -106,6 +110,7 @@ namespace TiaMcp.Tests
 
         public void WriteBlock(string projectPath, string blockName, string format, string content)
         {
+            WriteBlockCalls++;
             Blocks[blockName] = new BlockSourceRecord
             {
                 Exists = true,
@@ -117,10 +122,15 @@ namespace TiaMcp.Tests
             };
         }
 
-        public void DeleteBlock(string projectPath, string blockName) => Blocks.Remove(blockName);
+        public void DeleteBlock(string projectPath, string blockName)
+        {
+            DeleteBlockCalls++;
+            Blocks.Remove(blockName);
+        }
 
         public void UpsertTag(string projectPath, TagWriteRequest request)
         {
+            UpsertTagCalls++;
             Tags.RemoveAll(t => string.Equals(t.Name, request.TagName, StringComparison.OrdinalIgnoreCase));
             Tags.Add(new TagInfo
             {
@@ -134,6 +144,7 @@ namespace TiaMcp.Tests
 
         public void DeleteTag(string projectPath, string tableName, string tagName)
         {
+            DeleteTagCalls++;
             Tags.RemoveAll(t =>
                 string.Equals(t.TableName, tableName, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(t.Name, tagName, StringComparison.OrdinalIgnoreCase));

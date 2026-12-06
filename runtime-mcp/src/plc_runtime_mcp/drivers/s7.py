@@ -45,6 +45,16 @@ def parse_s7_address(address: str) -> tuple[str, int, int, int]:
 
 
 def _parse_s7_inner(addr: str, db_num: int) -> tuple[str, int, int, int]:
+    if db_num > 0 and addr.startswith("DBX"):
+        rest = addr[3:]
+        parts = rest.split(".")
+        if len(parts) != 2:
+            raise ValueError(f"不支持的地址格式: {addr}")
+        byte_idx = _parse_non_negative_int(parts[0], "字节地址")
+        bit_idx = _parse_non_negative_int(parts[1], "位地址")
+        if bit_idx > 7:
+            raise ValueError(f"位地址必须在 0-7 之间: {addr}")
+        return ("DBX", db_num, byte_idx, bit_idx)
     if addr.startswith("M"):
         rest = addr[1:]
         if "." in rest:
@@ -67,7 +77,13 @@ def _parse_s7_inner(addr: str, db_num: int) -> tuple[str, int, int, int]:
 
 def s7_address_value_type(address: str) -> str:
     typ, _, _, _ = parse_s7_address(address)
-    mapping = {"M": "bool", "MB": "uint8", "MW": "int16", "MD": "float32"}
+    mapping = {
+        "M": "bool",
+        "DBX": "bool",
+        "MB": "uint8",
+        "MW": "int16",
+        "MD": "float32",
+    }
     if typ not in mapping:
         raise ValueError(f"不支持的地址格式: {address}")
     return mapping[typ]
@@ -176,15 +192,33 @@ class S7Driver(ProtocolDriver):
         """供 WriteValidator.set_bit_reader 回调使用（同步读取安全位）。"""
         if self._mode == "simulator":
             val = self._simulator.read_named(bit_name)
-            return bool(val) if isinstance(val, bool) else None
-        # live 模式若未映射物理位地址则 fail-closed 返回 None
+            if type(val) is bool:
+                return val
+            try:
+                typ, db, start, extra = parse_s7_address(bit_name)
+                if typ == "M" and db == 0:
+                    return self._simulator.read_bit(start, extra)
+                if typ == "DBX" and db > 0:
+                    raw = self._simulator.db_read(db, start, 1)
+                    return bool(raw[0] & (1 << extra))
+            except Exception:
+                return None
+            return None
+        # live 模式支持 M0.x 与 DBx.DBXy.z 位读取；任何异常或未映射地址严格 fail-closed 返回 None
         try:
             typ, db, start, extra = parse_s7_address(bit_name)
             if typ == "M" and db == 0:
                 snap7_util = importlib.import_module("snap7.util")
                 client = self._ensure_live_client()
                 raw = client.mb_read(start, 1)
-                return bool(snap7_util.get_bool(raw, 0, extra))
+                bit_val: Any = snap7_util.get_bool(raw, 0, extra)
+                return bit_val if type(bit_val) is bool else None
+            if typ == "DBX" and db > 0:
+                snap7_util = importlib.import_module("snap7.util")
+                client = self._ensure_live_client()
+                raw = client.db_read(db, start, 1)
+                bit_val = snap7_util.get_bool(raw, 0, extra)
+                return bit_val if type(bit_val) is bool else None
         except Exception:
             return None
         return None

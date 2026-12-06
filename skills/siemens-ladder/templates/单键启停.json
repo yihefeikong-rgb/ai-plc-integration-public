@@ -14,6 +14,12 @@
         "type": "Bool",
         "comment": "急停（常闭）",
         "address": "%I5.1"
+      },
+      {
+        "name": "iOverload",
+        "type": "Bool",
+        "comment": "过载（常闭）",
+        "address": "%I5.2"
       }
     ],
     "outputs": [
@@ -37,6 +43,11 @@
         "comment": "安全条件"
       },
       {
+        "name": "mRunCmd",
+        "type": "Bool",
+        "comment": "运行自保持指令"
+      },
+      {
         "name": "mRisingEdge",
         "type": "Bool",
         "comment": "按钮上升沿"
@@ -51,11 +62,15 @@
   "networks": [
     {
       "title": "安全链",
-      "comment": "急停正常",
+      "comment": "急停与过载正常",
       "elements": [
         {
           "type": "normally_closed",
           "operand": "iStopBtn"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "coil",
@@ -101,7 +116,7 @@
     },
     {
       "title": "上升沿置位",
-      "comment": "按钮按一下输出ON",
+      "comment": "按钮按一下置位运行指令",
       "elements": [
         {
           "type": "normally_open",
@@ -109,17 +124,17 @@
         },
         {
           "type": "normally_closed",
-          "operand": "oRun"
+          "operand": "mRunCmd"
         },
         {
           "type": "coil_set",
-          "operand": "oRun"
+          "operand": "mRunCmd"
         }
       ]
     },
     {
       "title": "上升沿复位",
-      "comment": "按钮再按一下输出OFF",
+      "comment": "按钮再按一下复位运行指令",
       "elements": [
         {
           "type": "normally_open",
@@ -127,17 +142,17 @@
         },
         {
           "type": "normally_open",
-          "operand": "oRun"
+          "operand": "mRunCmd"
         },
         {
           "type": "coil_reset",
-          "operand": "oRun"
+          "operand": "mRunCmd"
         }
       ]
     },
     {
       "title": "安全链复位",
-      "comment": "急停断开时强制停止",
+      "comment": "急停或过载断开时强制停止",
       "elements": [
         {
           "type": "normally_closed",
@@ -145,6 +160,32 @@
         },
         {
           "type": "coil_reset",
+          "operand": "mRunCmd"
+        }
+      ]
+    },
+    {
+      "title": "电机运行输出",
+      "comment": "直接串联急停与过载常闭硬件保护",
+      "elements": [
+        {
+          "type": "normally_open",
+          "operand": "mRunCmd"
+        },
+        {
+          "type": "normally_open",
+          "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStopBtn"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
+        },
+        {
+          "type": "coil",
           "operand": "oRun"
         }
       ]
@@ -158,8 +199,12 @@
           "operand": "oRun"
         },
         {
-          "type": "normally_open",
-          "operand": "mSafetyOK"
+          "type": "normally_closed",
+          "operand": "iStopBtn"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "coil",

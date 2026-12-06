@@ -34,7 +34,12 @@ namespace TiaMcp.Server.Mcp
         public McpToolRegistry(CliOptions options, ITiaSession session, SnapshotManager snapshots)
         {
             _options = options ?? throw new ArgumentNullException(nameof(options));
-            var pipeline = new GuardedWritePipeline(session, snapshots, options.ProjectPath);
+            var pipeline = new GuardedWritePipeline(
+                session,
+                snapshots,
+                options.ProjectPath,
+                allowDefaultProjectFallback: options.FakeSession
+            );
 
             _projectTools = new ProjectTools(session, options);
             _blockTools = new BlockTools(session, pipeline, options);

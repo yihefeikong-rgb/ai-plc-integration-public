@@ -126,11 +126,19 @@
     },
     {
       "title": "主接触器",
-      "comment": "",
+      "comment": "直接串联急停与过载常闭硬件保护",
       "elements": [
         {
           "type": "normally_open",
           "operand": "mRunCmd"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "coil",

@@ -13,7 +13,8 @@
       {"name": "iPusherBackLS", "type": "Bool", "comment": "推杆后退限位", "address": "%I20.7"},
       {"name": "iLifterUpLS", "type": "Bool", "comment": "升降台上极限", "address": "%I21.0"},
       {"name": "iLifterDownLS", "type": "Bool", "comment": "升降台下极限", "address": "%I21.1"},
-      {"name": "iRollerRunning", "type": "Bool", "comment": "滚筒运行中", "address": "%I21.2"}
+      {"name": "iRollerRunning", "type": "Bool", "comment": "滚筒运行中", "address": "%I21.2"},
+      {"name": "iOverload", "type": "Bool", "comment": "过载（常闭）", "address": "%I21.3"}
     ],
     "outputs": [
       {"name": "oConveyorRun", "type": "Bool", "comment": "传送带运行", "address": "%Q20.0"},
@@ -26,6 +27,8 @@
     ],
     "local": [
       {"name": "mCycleActive", "type": "Bool", "comment": "码垛循环进行中"},
+      {"name": "mConveyorCmd", "type": "Bool", "comment": "传送带运行指令"},
+      {"name": "mPusherFwdCmd", "type": "Bool", "comment": "推杆前进指令"},
       {"name": "mBoxCount", "type": "Int", "comment": "已码箱数"},
       {"name": "mMaxBoxCount", "type": "Int", "comment": "最大箱数"}
     ]
@@ -33,44 +36,68 @@
   "networks": [
     {
       "title": "启动/停止自保持",
-      "comment": "启动信号置位循环，停止或急停复位",
+      "comment": "启动信号置位循环，停止或急停/过载断开时不允许启动",
       "elements": [
         {"type": "normally_open", "operand": "iStart"},
         {"type": "normally_closed", "operand": "iStop"},
         {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
         {"type": "coil_set", "operand": "mCycleActive"}
       ]
     },
     {
       "title": "停止信号复位",
-      "comment": "停止或急停时复位循环",
+      "comment": "停止或急停时复位循环与传送带命令",
       "elements": [
         {"type": "normally_open", "operand": "iStop"},
         {"type": "normally_open", "operand": "iEStop"},
         {"type": "coil_reset", "operand": "mCycleActive"},
-        {"type": "coil_reset", "operand": "oConveyorRun"}
+        {"type": "coil_reset", "operand": "mConveyorCmd"}
       ]
     },
     {
-      "title": "传送带运送箱子",
-      "comment": "循环中且箱子到位前传送带运行",
+      "title": "传送带运送箱子指令",
+      "comment": "循环中且箱子未到位前生成传送带运行指令",
       "elements": [
         {"type": "normally_open", "operand": "mCycleActive"},
         {"type": "normally_closed", "operand": "iBoxPresent"},
         {"type": "normally_closed", "operand": "iPalletFull"},
         {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
+        {"type": "coil", "operand": "mConveyorCmd"}
+      ]
+    },
+    {
+      "title": "传送带物理输出",
+      "comment": "单一网络输出并直接串联停止、急停与过载常闭保护",
+      "elements": [
+        {"type": "normally_open", "operand": "mConveyorCmd"},
+        {"type": "normally_closed", "operand": "iStop"},
+        {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
         {"type": "coil", "operand": "oConveyorRun"}
       ]
     },
     {
-      "title": "推杆推出",
-      "comment": "箱子到位 + 托盘到位 → 推杆前进",
+      "title": "推杆推出触发",
+      "comment": "箱子到位 + 托盘到位 → 置位推杆前进指令",
       "elements": [
         {"type": "normally_open", "operand": "iBoxPresent"},
         {"type": "normally_open", "operand": "iPalletInPos"},
         {"type": "normally_closed", "operand": "iPusherFwdLS"},
         {"type": "normally_closed", "operand": "iEStop"},
-        {"type": "coil_set", "operand": "oConveyorRun"},
+        {"type": "normally_closed", "operand": "iOverload"},
+        {"type": "coil_set", "operand": "mPusherFwdCmd"}
+      ]
+    },
+    {
+      "title": "推杆前进输出",
+      "comment": "直接串联急停与过载常闭硬件保护",
+      "elements": [
+        {"type": "normally_open", "operand": "mPusherFwdCmd"},
+        {"type": "normally_closed", "operand": "iPusherFwdLS"},
+        {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
         {"type": "coil", "operand": "oPusherFwd"}
       ]
     },
@@ -82,15 +109,15 @@
         {"type": "normally_open", "operand": "mCycleActive"},
         {"type": "normally_closed", "operand": "iEStop"},
         {"type": "coil_set", "operand": "oPusherBack"},
-        {"type": "coil_reset", "operand": "oConveyorRun"}
+        {"type": "coil_reset", "operand": "mPusherFwdCmd"}
       ]
     },
     {
       "title": "推杆复位完成",
-      "comment": "推杆复位到位 → 清除推出状态",
+      "comment": "推杆复位到位 → 清除推出与退回状态",
       "elements": [
         {"type": "normally_open", "operand": "iPusherBackLS"},
-        {"type": "coil_reset", "operand": "oPusherFwd"},
+        {"type": "coil_reset", "operand": "mPusherFwdCmd"},
         {"type": "coil_reset", "operand": "oPusherBack"}
       ]
     },

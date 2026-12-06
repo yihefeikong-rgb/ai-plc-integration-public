@@ -136,11 +136,23 @@
     },
     {
       "title": "电机输出",
-      "comment": "运行指令驱动电机",
+      "comment": "运行指令直接串联急停、停止与过载常闭保护",
       "elements": [
         {
           "type": "normally_open",
           "operand": "mRunCmd"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iEmergencyStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "coil",

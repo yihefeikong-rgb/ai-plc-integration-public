@@ -15,6 +15,8 @@ def test_s7_address_and_strict_value_parsing() -> None:
     assert parse_s7_address("m0.1") == ("M", 0, 0, 1)
     assert parse_s7_address("MW14") == ("MW", 0, 14, 2)
     assert parse_s7_address("DB1.MD20") == ("MD", 1, 20, 4)
+    assert parse_s7_address("DB1.DBX0.0") == ("DBX", 1, 0, 0)
+    assert parse_s7_address("db2.dbx3.7") == ("DBX", 2, 3, 7)
 
     assert parse_s7_write_value("M0.1", "true") is True
     assert parse_s7_write_value("MW14", "1500") == 1500

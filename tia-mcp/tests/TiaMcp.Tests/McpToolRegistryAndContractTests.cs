@@ -123,5 +123,66 @@ namespace TiaMcp.Tests
                 Assert.True(callDoc.RootElement.GetProperty("result").GetProperty("structuredContent").GetProperty("readOnlyMode").GetBoolean());
             }
         }
+
+        [Fact]
+        public void CliOptions_ParsesFakeSessionAndAllowHeadlessFlags()
+        {
+            var defaults = CliOptions.Parse(Array.Empty<string>(), _ => null);
+            Assert.False(defaults.FakeSession);
+            Assert.False(defaults.AllowHeadless);
+            Assert.False(defaults.AllowWrite);
+
+            var parsed = CliOptions.Parse(
+                new[] { "--fake-session", "--allow-headless", "--allow-write", "--project-path", "demo_V21.ap21" },
+                _ => null
+            );
+            Assert.True(parsed.FakeSession);
+            Assert.True(parsed.AllowHeadless);
+            Assert.True(parsed.AllowWrite);
+            Assert.Equal("demo_V21.ap21", parsed.ProjectPath);
+
+            Assert.Throws<ArgumentException>(() => CliOptions.Parse(new[] { "--unknown-flag" }, _ => null));
+        }
+
+        [Fact]
+        public void InMemoryTiaSession_ProvidesSeededProjectAndSimulatesCompileRollback()
+        {
+            var tmpDir = Path.Combine(Path.GetTempPath(), $"tiamcp_inmem_{Guid.NewGuid():N}");
+            var options = CliOptions.Parse(new[] { "--fake-session", "--allow-write", "--snapshot-dir", tmpDir }, _ => null);
+            var session = new TiaMcp.Server.Openness.InMemoryTiaSession(options.DeviceName);
+            var registry = new McpToolRegistry(options, session, new SnapshotManager(tmpDir));
+            var server = new McpProtocolServer(registry);
+
+            // 未指定 projectPath 时，--fake-session 自动回退示例工程 demo_V21.ap21
+            var inspectResp = server.HandleMessage("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"tia_project_inspect\",\"arguments\":{}}}");
+            using (var inspectDoc = JsonDocument.Parse(inspectResp!))
+            {
+                var sc = inspectDoc.RootElement.GetProperty("result").GetProperty("structuredContent");
+                Assert.True(sc.GetProperty("connected").GetBoolean());
+                Assert.Equal("demo_V21", sc.GetProperty("projectName").GetString());
+            }
+
+            // 写入包含语法错误的 SCL → 编译失败并自动回滚
+            var badWriteResp = server.HandleMessage(
+                "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"tia_block_write\",\"arguments\":{\"blockName\":\"MotorCtrl_FB\",\"format\":\"scl\",\"content\":\"FUNCTION_BLOCK \\\"MotorCtrl_FB\\\"\\nBEGIN\\nSYNTAX_ERROR\\nEND_FUNCTION_BLOCK\"}}}"
+            );
+            using (var badDoc = JsonDocument.Parse(badWriteResp!))
+            {
+                var sc = badDoc.RootElement.GetProperty("result").GetProperty("structuredContent");
+                Assert.False(sc.GetProperty("ok").GetBoolean());
+                Assert.True(sc.GetProperty("rolledBack").GetBoolean());
+            }
+
+            // 写入合法块并挂载到 OB1（包含 TITLE = Instance DB for MasterIO），应编译通过
+            var wireResp = server.HandleMessage(
+                "{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"tools/call\",\"params\":{\"name\":\"tia_ob1_wire_fb\",\"arguments\":{\"fbNames\":[\"MotorCtrl_FB\"]}}}"
+            );
+            using (var wireDoc = JsonDocument.Parse(wireResp!))
+            {
+                var sc = wireDoc.RootElement.GetProperty("result").GetProperty("structuredContent");
+                Assert.True(sc.GetProperty("ok").GetBoolean());
+                Assert.False(sc.GetProperty("rolledBack").GetBoolean());
+            }
+        }
     }
 }

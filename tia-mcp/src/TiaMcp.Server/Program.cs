@@ -50,13 +50,15 @@ namespace TiaMcp.Server
                 return report.Ready ? 0 : 1;
             }
 
-            var session = new TiaOpennessSession(options.DeviceName);
+            ITiaSession session = options.FakeSession
+                ? new InMemoryTiaSession(options.DeviceName)
+                : new TiaOpennessSession(options.DeviceName, options.AllowHeadless);
             var snapshots = new SnapshotManager(options.SnapshotDir);
             var registry = new McpToolRegistry(options, session, snapshots);
             var server = new McpProtocolServer(registry);
 
             Console.Error.WriteLine(
-                $"[tia-mcp] Started (mode={(options.AllowWrite ? "READ-WRITE" : "READ-ONLY")}, tools={registry.ListTools().Count})"
+                $"[tia-mcp] Started (mode={(options.AllowWrite ? "READ-WRITE" : "READ-ONLY")}, session={(options.FakeSession ? "fake-in-memory" : "openness-v21")}, tools={registry.ListTools().Count})"
             );
             server.RunStdio(Console.In, Console.Out);
             return 0;
@@ -88,6 +90,8 @@ namespace TiaMcp.Server
             Console.Error.WriteLine("Usage: TiaMcp.Server.exe [options]");
             Console.Error.WriteLine("  --doctor                   输出 TIA V21 Openness 只读环境诊断 JSON 报告");
             Console.Error.WriteLine("  --allow-write              显式开启 L2 工程写入工具（默认只读，不注册任何写工具）");
+            Console.Error.WriteLine("  --fake-session             启用内存仿真 TIA 工程会话（供无 TIA 环境与离线 CI 测试）");
+            Console.Error.WriteLine("  --allow-headless           未检测到已打开的 TIA V21 进程时允许无界面冷启动");
             Console.Error.WriteLine("  --project-path <path>      预设唯一受控 TIA V21 工程路径（.ap21）");
             Console.Error.WriteLine("  --snapshot-dir <dir>       指定写前快照与 UndoJournal 持久化目录");
             Console.Error.WriteLine("  --tia-install-dir <dir>    指定 TIA Portal V21 安装目录（覆盖 TIA_INSTALL_DIR）");

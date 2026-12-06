@@ -36,12 +36,14 @@ from plc_runtime_mcp.safety.shadow_sim import (
 )
 from plc_runtime_mcp.safety.validator import (
     CONFIRM_PATTERNS,
+    AsyncBitReader,
     BitReader,
     ValidationResult,
     WriteValidator,
 )
 
 __all__ = [
+    "AsyncBitReader",
     "AuditConfigurationError",
     "AuditLogger",
     "AuditStorageError",

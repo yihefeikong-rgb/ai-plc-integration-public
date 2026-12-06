@@ -15,7 +15,8 @@
       {"name": "iLifterDownLimit", "type": "Bool", "comment": "升降机下极限", "address": "%I19.1"},
       {"name": "iGripperOpenLS", "type": "Bool", "comment": "夹爪张开限位", "address": "%I19.2"},
       {"name": "iGripperCloseLS", "type": "Bool", "comment": "夹爪闭合限位", "address": "%I19.3"},
-      {"name": "iPosSensor", "type": "Bool", "comment": "位置检测传感器", "address": "%I19.4"}
+      {"name": "iPosSensor", "type": "Bool", "comment": "位置检测传感器", "address": "%I19.4"},
+      {"name": "iOverload", "type": "Bool", "comment": "过载（常闭）", "address": "%I19.5"}
     ],
     "outputs": [
       {"name": "oConveyorFwd", "type": "Bool", "comment": "传送带正转", "address": "%Q18.0"},
@@ -29,7 +30,9 @@
       {"name": "oFault", "type": "Bool", "comment": "故障报警", "address": "%Q19.0"}
     ],
     "local": [
-      {"name": "mState", "type": "Int", "comment": "状态机 0=IDLE 1=STORE 2=RETRIEVE 3=FAULT"},
+      {"name": "mSafetyOK", "type": "Bool", "comment": "安全回路正常"},
+      {"name": "mStoreActive", "type": "Bool", "comment": "入库激活状态"},
+      {"name": "mConveyorFwdCmd", "type": "Bool", "comment": "传送带正转指令"},
       {"name": "mStoreComplete", "type": "Bool", "comment": "入库完成标志"},
       {"name": "mRetrieveComplete", "type": "Bool", "comment": "出库完成标志"},
       {"name": "mTimer", "type": "Int", "comment": "定时器"}
@@ -37,31 +40,37 @@
   },
   "networks": [
     {
-      "title": "急停连锁",
-      "comment": "急停触发时复位所有输出",
+      "title": "安全连锁",
+      "comment": "停止、急停与过载常闭均正常时置位安全标志",
       "elements": [
+        {"type": "normally_closed", "operand": "iStop"},
         {"type": "normally_closed", "operand": "iEStop"},
-        {"type": "coil_set", "operand": "mState"},
-        {"type": "coil", "operand": "oFault"}
+        {"type": "normally_closed", "operand": "iOverload"},
+        {"type": "coil", "operand": "mSafetyOK"}
       ]
     },
     {
       "title": "入库请求",
-      "comment": "自动模式 + 入库请求 + 传送带到取货位 → 开始入库",
+      "comment": "自动模式 + 入库请求 + 传送带到取货位 → 激活入库",
       "elements": [
         {"type": "normally_open", "operand": "iAutoMode"},
         {"type": "normally_open", "operand": "iStoreReq"},
         {"type": "normally_open", "operand": "iConveyorAtPickup"},
-        {"type": "normally_closed", "operand": "iEStop"},
-        {"type": "coil_set", "operand": "mState"}
+        {"type": "normally_open", "operand": "mSafetyOK"},
+        {"type": "coil_set", "operand": "mStoreActive"},
+        {"type": "coil_set", "operand": "mConveyorFwdCmd"}
       ]
     },
     {
       "title": "传送带运送入库",
-      "comment": "入库状态 → 传送带正转",
+      "comment": "入库状态驱动传送带正转（直连停止、急停、过载与反转互锁）",
       "elements": [
-        {"type": "normally_open", "operand": "mState"},
+        {"type": "normally_open", "operand": "mConveyorFwdCmd"},
+        {"type": "normally_open", "operand": "mSafetyOK"},
+        {"type": "normally_closed", "operand": "iStop"},
         {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
+        {"type": "normally_closed", "operand": "oConveyorRev"},
         {"type": "coil", "operand": "oConveyorFwd"},
         {"type": "coil_set", "operand": "oStoreLight"}
       ]
@@ -71,9 +80,9 @@
       "comment": "传送到放货位 + 入库状态 → 夹爪闭合取货",
       "elements": [
         {"type": "normally_open", "operand": "iConveyorAtDropoff"},
-        {"type": "normally_open", "operand": "mState"},
+        {"type": "normally_open", "operand": "mStoreActive"},
         {"type": "normally_closed", "operand": "iGripperCloseLS"},
-        {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_open", "operand": "mSafetyOK"},
         {"type": "coil_set", "operand": "oGripperClose"}
       ]
     },
@@ -82,26 +91,35 @@
       "comment": "夹爪闭合到位 → 张开放货",
       "elements": [
         {"type": "normally_open", "operand": "iGripperCloseLS"},
-        {"type": "normally_open", "operand": "mState"},
-        {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_open", "operand": "mStoreActive"},
+        {"type": "normally_open", "operand": "mSafetyOK"},
         {"type": "coil_set", "operand": "oGripperOpen"}
       ]
     },
     {
       "title": "入库完成复位",
-      "comment": "夹爪张开到位 → 复位入库状态",
+      "comment": "夹爪张开到位 → 复位入库状态与命令",
       "elements": [
         {"type": "normally_open", "operand": "iGripperOpenLS"},
-        {"type": "coil_reset", "operand": "mState"},
-        {"type": "coil_reset", "operand": "oGripperClose"},
-        {"type": "coil_reset", "operand": "oConveyorFwd"}
+        {"type": "coil_reset", "operand": "mStoreActive"},
+        {"type": "coil_reset", "operand": "mConveyorFwdCmd"},
+        {"type": "coil_reset", "operand": "oGripperClose"}
+      ]
+    },
+    {
+      "title": "急停与安全复位",
+      "comment": "安全链断开时复位入库流程",
+      "elements": [
+        {"type": "normally_closed", "operand": "mSafetyOK"},
+        {"type": "coil_reset", "operand": "mStoreActive"},
+        {"type": "coil_reset", "operand": "mConveyorFwdCmd"}
       ]
     },
     {
       "title": "故障指示",
-      "comment": "非IDLE/STORE/RETRIEVE状态时报警",
+      "comment": "单一网络输出安全链故障指示（消除双线圈冲突）",
       "elements": [
-        {"type": "normally_closed", "operand": "mState"},
+        {"type": "normally_closed", "operand": "mSafetyOK"},
         {"type": "coil", "operand": "oFault"}
       ]
     }

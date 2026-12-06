@@ -53,6 +53,16 @@
         "name": "mSafetyOK",
         "type": "Bool",
         "comment": "安全中间位"
+      },
+      {
+        "name": "mFwdCmd",
+        "type": "Bool",
+        "comment": "正转指令"
+      },
+      {
+        "name": "mRevCmd",
+        "type": "Bool",
+        "comment": "反转指令"
       }
     ]
   },
@@ -77,7 +87,7 @@
     },
     {
       "title": "正转 Set",
-      "comment": "正转启动（自保持通过 Set 实现）",
+      "comment": "正转启动（自保持置位与反转指令互锁）",
       "elements": [
         {
           "type": "normally_open",
@@ -89,17 +99,17 @@
         },
         {
           "type": "normally_closed",
-          "operand": "oRunRev"
+          "operand": "mRevCmd"
         },
         {
           "type": "coil_set",
-          "operand": "oRunFwd"
+          "operand": "mFwdCmd"
         }
       ]
     },
     {
       "title": "正转 Reset",
-      "comment": "停止或过载时清除正转",
+      "comment": "停止或过载时清除正转指令",
       "elements": [
         {
           "type": "normally_closed",
@@ -107,13 +117,13 @@
         },
         {
           "type": "coil_reset",
-          "operand": "oRunFwd"
+          "operand": "mFwdCmd"
         }
       ]
     },
     {
       "title": "反转 Set",
-      "comment": "反转启动（自保持通过 Set 实现）",
+      "comment": "反转启动（自保持置位与正转指令互锁）",
       "elements": [
         {
           "type": "normally_open",
@@ -125,17 +135,17 @@
         },
         {
           "type": "normally_closed",
-          "operand": "oRunFwd"
+          "operand": "mFwdCmd"
         },
         {
           "type": "coil_set",
-          "operand": "oRunRev"
+          "operand": "mRevCmd"
         }
       ]
     },
     {
       "title": "反转 Reset",
-      "comment": "停止或过载时清除反转",
+      "comment": "停止或过载时清除反转指令",
       "elements": [
         {
           "type": "normally_closed",
@@ -143,6 +153,66 @@
         },
         {
           "type": "coil_reset",
+          "operand": "mRevCmd"
+        }
+      ]
+    },
+    {
+      "title": "正转物理输出",
+      "comment": "直接串联急停、过载与反转输出互锁",
+      "elements": [
+        {
+          "type": "normally_open",
+          "operand": "mFwdCmd"
+        },
+        {
+          "type": "normally_open",
+          "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "oRunRev"
+        },
+        {
+          "type": "coil",
+          "operand": "oRunFwd"
+        }
+      ]
+    },
+    {
+      "title": "反转物理输出",
+      "comment": "直接串联急停、过载与正转输出互锁",
+      "elements": [
+        {
+          "type": "normally_open",
+          "operand": "mRevCmd"
+        },
+        {
+          "type": "normally_open",
+          "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "oRunFwd"
+        },
+        {
+          "type": "coil",
           "operand": "oRunRev"
         }
       ]

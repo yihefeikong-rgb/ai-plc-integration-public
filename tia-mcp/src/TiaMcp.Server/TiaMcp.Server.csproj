@@ -36,6 +36,16 @@
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Xml.Linq" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>TiaMcp.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <ItemGroup Condition="'$(HasTiaOpenness)' == 'true'">
     <Reference Include="Siemens.Engineering.Base">
       <HintPath>$(TiaInstallDir)\PublicAPI\V21\net48\Siemens.Engineering.Base.dll</HintPath>

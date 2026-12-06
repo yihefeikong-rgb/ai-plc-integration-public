@@ -19,7 +19,9 @@ namespace TiaMcp.Server.Tools
         {
             var resolved = !string.IsNullOrWhiteSpace(projectPath)
                 ? projectPath!.Trim()
-                : (_options.ProjectPath ?? string.Empty);
+                : (!string.IsNullOrWhiteSpace(_options.ProjectPath)
+                    ? _options.ProjectPath!
+                    : (_options.FakeSession ? CommandValidator.ApprovedProjectFileName : string.Empty));
             var (ok, err) = CommandValidator.ValidateProjectPath(resolved, _options.ProjectPath);
             if (!ok)
                 throw new ArgumentException(err);

@@ -24,21 +24,42 @@ namespace TiaMcp.Server.Openness
     public sealed class TiaOpennessSession : ITiaSession
     {
         private readonly string _deviceName;
+        private readonly bool _allowHeadless;
 
-        public TiaOpennessSession(string deviceName = CommandValidator.ApprovedDeviceName)
+        internal static Encoding BlockSourceEncoding { get; } = new UTF8Encoding(false);
+
+        public TiaOpennessSession(
+            string deviceName = CommandValidator.ApprovedDeviceName,
+            bool allowHeadless = false)
         {
             _deviceName = string.IsNullOrWhiteSpace(deviceName)
                 ? CommandValidator.ApprovedDeviceName
                 : deviceName;
+            _allowHeadless = allowHeadless;
         }
 
+        internal static void WriteBlockPayloadFile(string filePath, string content)
+        {
+            // TIA Portal V21 外部源严格要求 UTF-8 无 BOM
+            File.WriteAllText(filePath, content, BlockSourceEncoding);
+        }
+
+        internal static InvalidOperationException CreateMissingTiaProcessException() =>
+            new InvalidOperationException(
+                "未检测到运行中的 TIA Portal V21 进程，请先打开 TIA Portal V21 工程（或显式传入 --allow-headless 以允许无界面冷启动）。"
+            );
+
 #if HAS_TIA_OPENNESS
-        private static TiaPortal AttachOrCreate()
+        private TiaPortal AttachOrCreate()
         {
             var processes = TiaPortal.GetProcesses();
             if (processes != null && processes.Count > 0)
             {
                 return processes[0].Attach();
+            }
+            if (!_allowHeadless)
+            {
+                throw CreateMissingTiaProcessException();
             }
             return new TiaPortal(TiaPortalMode.WithoutUserInterface);
         }
@@ -305,7 +326,7 @@ namespace TiaMcp.Server.Openness
                 var tmpFile = Path.Combine(Path.GetTempPath(), $"tiamcp_imp_{blockName}_{Guid.NewGuid():N}{ext}");
                 try
                 {
-                    File.WriteAllText(tmpFile, content, new UTF8Encoding(true));
+                    WriteBlockPayloadFile(tmpFile, content);
                     if (ext == ".xml")
                     {
                         plc.BlockGroup.Blocks.Import(new FileInfo(tmpFile), ImportOptions.Override);

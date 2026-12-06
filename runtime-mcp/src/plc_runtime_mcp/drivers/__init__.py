@@ -18,8 +18,18 @@ from plc_runtime_mcp.drivers.modbus import (
     parse_modbus_address,
     validate_modbus_write_value,
 )
-from plc_runtime_mcp.drivers.opcua import OpcUaDriver, node_id_to_tag_name
-from plc_runtime_mcp.drivers.plcsim import PlcsimDriver, PlcsimInstanceStatus
+from plc_runtime_mcp.drivers.opcua import (
+    OpcUaDriver,
+    is_opcua_node_id,
+    node_id_to_tag_name,
+)
+from plc_runtime_mcp.drivers.plcsim import (
+    PlcsimBackend,
+    PlcsimDriver,
+    PlcsimInstanceStatus,
+    SimulatorPlcsimBackend,
+    WindowsPlcsimBackend,
+)
 from plc_runtime_mcp.drivers.s7 import (
     S7Driver,
     canonicalize_s7_address,
@@ -35,16 +45,20 @@ __all__ = [
     "MelsecDriver",
     "ModbusDriver",
     "OpcUaDriver",
+    "PlcsimBackend",
     "PlcsimDriver",
     "PlcsimInstanceStatus",
     "ProbeResult",
     "ProtocolDriver",
     "S7Driver",
+    "SimulatorPlcsimBackend",
     "TagReadResult",
+    "WindowsPlcsimBackend",
     "build_read_request",
     "build_write_request",
     "canonicalize_s7_address",
     "is_bit_device",
+    "is_opcua_node_id",
     "node_id_to_tag_name",
     "parse_mc_device",
     "parse_modbus_address",

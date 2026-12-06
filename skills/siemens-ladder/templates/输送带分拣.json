@@ -170,7 +170,7 @@
     },
     {
       "title": "传送带运行",
-      "comment": "运行指令驱动传送带",
+      "comment": "运行指令直接串联急停与过载常闭硬件保护",
       "elements": [
         {
           "type": "normally_open",
@@ -179,6 +179,14 @@
         {
           "type": "normally_open",
           "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStopBtn"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "coil",

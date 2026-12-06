@@ -207,6 +207,14 @@
         },
         {
           "type": "normally_closed",
+          "operand": "iStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
+        },
+        {
+          "type": "normally_closed",
           "operand": "oMotorDown"
         },
         {
@@ -230,6 +238,14 @@
         {
           "type": "normally_open",
           "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "normally_closed",

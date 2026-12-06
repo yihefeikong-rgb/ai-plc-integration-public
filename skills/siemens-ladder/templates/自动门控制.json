@@ -44,6 +44,12 @@
         "type": "Bool",
         "comment": "急停（常闭）",
         "address": "%I16.6"
+      },
+      {
+        "name": "iOverload",
+        "type": "Bool",
+        "comment": "门电机过载（常闭）",
+        "address": "%I16.7"
       }
     ],
     "outputs": [
@@ -104,7 +110,7 @@
   "networks": [
     {
       "title": "安全链",
-      "comment": "急停和防夹都正常才允许运行",
+      "comment": "急停、防夹与过载都正常才允许运行",
       "elements": [
         {
           "type": "normally_closed",
@@ -113,6 +119,10 @@
         {
           "type": "normally_closed",
           "operand": "iSafetyEdge"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "coil",
@@ -222,7 +232,7 @@
     },
     {
       "title": "开门输出",
-      "comment": "开门指令执行",
+      "comment": "开门指令执行（直连急停与过载常闭保护）",
       "elements": [
         {
           "type": "normally_open",
@@ -231,6 +241,14 @@
         {
           "type": "normally_open",
           "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "normally_closed",
@@ -248,7 +266,7 @@
     },
     {
       "title": "关门输出",
-      "comment": "关门指令执行",
+      "comment": "关门指令执行（直连急停、过载与防夹常闭保护）",
       "elements": [
         {
           "type": "normally_open",
@@ -257,6 +275,14 @@
         {
           "type": "normally_open",
           "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "normally_closed",

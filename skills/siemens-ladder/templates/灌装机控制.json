@@ -44,6 +44,12 @@
         "type": "Bool",
         "comment": "传送带运行反馈",
         "address": "%I14.6"
+      },
+      {
+        "name": "iOverload",
+        "type": "Bool",
+        "comment": "过载（常闭）",
+        "address": "%I14.7"
       }
     ],
     "outputs": [
@@ -99,11 +105,15 @@
   "networks": [
     {
       "title": "安全链",
-      "comment": "急停正常",
+      "comment": "急停和过载正常",
       "elements": [
         {
           "type": "normally_closed",
           "operand": "iStopBtn"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "coil",
@@ -145,7 +155,7 @@
     },
     {
       "title": "传送带运行",
-      "comment": "有瓶子检测时传送",
+      "comment": "有瓶子检测时传送（直接串联急停与过载常闭保护）",
       "elements": [
         {
           "type": "normally_open",
@@ -154,6 +164,14 @@
         {
           "type": "normally_open",
           "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStopBtn"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iOverload"
         },
         {
           "type": "normally_closed",

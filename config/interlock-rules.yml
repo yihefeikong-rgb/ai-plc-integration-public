@@ -9,6 +9,20 @@ s7_write_addresses:
     target: "DB1.MotorSpeed"
     type: "int16"
 
+# 可选：符号安全位（require_bits）到实时物理地址 / OPC UA NodeId 的显式映射。
+# 【重要安全提示】实机或隔离 PLCSIM 部署前，必须由电气/控制工程师逐一核对硬件急停极性
+# 与真实 DB/M 地址或 OPC UA NodeId 后再取消注释填写。
+# 默认保持空映射（{}），未映射的安全位在 live 模式下严格 fail-closed 返回 None，拒绝写入。
+# 配置示例：
+# safety_bit_addresses:
+#   "DB1.SafetyOK":
+#     s7: "DB1.DBX0.0"
+#     opcua: "ns=3;s=DB1.SafetyOK"
+#   "DB1.EmergencyStopOff":
+#     s7: "DB1.DBX0.1"
+#     opcua: "ns=3;s=DB1.EmergencyStopOff"
+safety_bit_addresses: {}
+
 write_rules:
   - target: "DB1.MOTOR_RUN"
     require_bits: ["DB1.SafetyOK", "DB1.EmergencyStopOff"]

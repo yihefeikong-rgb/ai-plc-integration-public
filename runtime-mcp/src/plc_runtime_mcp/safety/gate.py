@@ -25,7 +25,12 @@ from plc_runtime_mcp.safety.hmac_audit import (
 from plc_runtime_mcp.safety.interlock import EstopLatch, InterlockConfigError
 from plc_runtime_mcp.safety.risk_levels import RiskLevel, is_default_disabled
 from plc_runtime_mcp.safety.shadow_sim import PreWriteChecker, ShadowResult
-from plc_runtime_mcp.safety.validator import BitReader, ValidationResult, WriteValidator
+from plc_runtime_mcp.safety.validator import (
+    AsyncBitReader,
+    BitReader,
+    ValidationResult,
+    WriteValidator,
+)
 
 
 @dataclass(frozen=True)
@@ -73,6 +78,7 @@ class SafetyGate:
         fuse: PersistentFuse | None = None,
         confirmation_service: ConfirmationService | None = None,
         bit_reader: BitReader | None = None,
+        async_bit_reader: AsyncBitReader | None = None,
     ) -> None:
         self._settings = settings or RuntimeSettings()
         self._audit = audit_logger or AuditLogger(
@@ -94,7 +100,9 @@ class SafetyGate:
             fuse=self._fuse,
             write_confirm=self._settings.write_confirm_enabled,
             bit_reader=bit_reader,
+            async_bit_reader=async_bit_reader,
             estop_latch=self._estop_latch,
+            safety_bit_overrides=self._settings.safety_bit_addresses or None,
         )
         self._shadow = PreWriteChecker()
 
@@ -124,6 +132,9 @@ class SafetyGate:
 
     def set_bit_reader(self, reader_fn: BitReader | None) -> None:
         self._validator.set_bit_reader(reader_fn)
+
+    def set_async_bit_reader(self, reader_fn: AsyncBitReader | None) -> None:
+        self._validator.set_async_bit_reader(reader_fn)
 
     def check_target_binding(
         self,
@@ -175,8 +186,12 @@ class SafetyGate:
 
         # 3. 互锁规则 / 禁止标签 / 熔断器 / 急停锁存 / 限幅 / 冷却 / 跳变
         try:
-            v_result = self._validator.validate(
-                tag_name, value, current_value, operator=operator
+            v_result = await self._validator.validate_async(
+                tag_name,
+                value,
+                current_value,
+                operator=operator,
+                protocol=protocol,
             )
         except InterlockConfigError as exc:
             return SafetyResult(allowed=False, reason=str(exc))

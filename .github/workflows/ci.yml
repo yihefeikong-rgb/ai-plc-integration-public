@@ -20,8 +20,8 @@ jobs:
         run: uv run ruff check .
       - name: Pyright strict type check
         run: uv run pyright
-      - name: Pytest offline regression suite
-        run: uv run pytest -v
+      - name: Pytest offline unit & safety suite
+        run: uv run pytest -v --ignore=tests/test_e2e_dual_mcp_stdio.py
 
   tia-mcp:
     runs-on: windows-latest
@@ -37,3 +37,21 @@ jobs:
         run: dotnet build TiaMcp.sln
       - name: Run offline xUnit tests
         run: dotnet test TiaMcp.sln --no-build --verbosity normal
+
+  e2e-offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Sync runtime-mcp dependencies
+        working-directory: runtime-mcp
+        run: uv sync
+      - name: Build tia-mcp net8.0 server
+        working-directory: tia-mcp
+        run: dotnet build src/TiaMcp.Server/TiaMcp.Server.csproj --framework net8.0
+      - name: Run skills templates regression & dual-MCP stdio E2E
+        working-directory: runtime-mcp
+        run: uv run pytest -v tests/test_skills_templates_regression.py tests/test_e2e_dual_mcp_stdio.py

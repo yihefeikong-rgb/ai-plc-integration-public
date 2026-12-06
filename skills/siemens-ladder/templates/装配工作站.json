@@ -13,7 +13,8 @@
       {"name": "iEjectFwd", "type": "Bool", "comment": "顶杆前进限位", "address": "%I22.7"},
       {"name": "iEjectBack", "type": "Bool", "comment": "顶杆后退限位", "address": "%I23.0"},
       {"name": "iQualityOK", "type": "Bool", "comment": "质量检测通过", "address": "%I23.1"},
-      {"name": "iManualMode", "type": "Bool", "comment": "手动模式", "address": "%I23.2"}
+      {"name": "iManualMode", "type": "Bool", "comment": "手动模式", "address": "%I23.2"},
+      {"name": "iOverload", "type": "Bool", "comment": "过载（常闭）", "address": "%I23.3"}
     ],
     "outputs": [
       {"name": "oConveyorRun", "type": "Bool", "comment": "传送带运行", "address": "%Q22.0"},
@@ -29,6 +30,8 @@
     "local": [
       {"name": "mAutoMode", "type": "Bool", "comment": "自动模式"},
       {"name": "mCycleActive", "type": "Bool", "comment": "循环进行中"},
+      {"name": "mConveyorCmd", "type": "Bool", "comment": "传送带运行指令"},
+      {"name": "mEjectCmd", "type": "Bool", "comment": "顶出命令"},
       {"name": "mPartOK", "type": "Bool", "comment": "零件合格"},
       {"name": "mStep", "type": "Int", "comment": "步骤"}
     ]
@@ -50,16 +53,30 @@
         {"type": "normally_open", "operand": "iStart"},
         {"type": "normally_closed", "operand": "iStop"},
         {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
         {"type": "coil_set", "operand": "mCycleActive"}
       ]
     },
     {
-      "title": "传送带送料",
-      "comment": "循环中且零件未到位 → 传送带运行",
+      "title": "传送带送料指令",
+      "comment": "循环中且零件未到位 → 置位传送带运行指令",
       "elements": [
         {"type": "normally_open", "operand": "mCycleActive"},
         {"type": "normally_closed", "operand": "iPartPresent"},
+        {"type": "normally_closed", "operand": "iStop"},
         {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
+        {"type": "coil", "operand": "mConveyorCmd"}
+      ]
+    },
+    {
+      "title": "传送带物理输出",
+      "comment": "单一网络驱动传送带，直连停止、急停与过载常闭保护",
+      "elements": [
+        {"type": "normally_open", "operand": "mConveyorCmd"},
+        {"type": "normally_closed", "operand": "iStop"},
+        {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
         {"type": "coil", "operand": "oConveyorRun"}
       ]
     },
@@ -71,7 +88,6 @@
         {"type": "normally_open", "operand": "mCycleActive"},
         {"type": "normally_closed", "operand": "iFixtureClamped"},
         {"type": "normally_closed", "operand": "iEStop"},
-        {"type": "coil_set", "operand": "oConveyorRun"},
         {"type": "coil", "operand": "oFixtureClamp"}
       ]
     },
@@ -98,7 +114,7 @@
     },
     {
       "title": "质量检测指示",
-      "comment": "检测通过亮绿灯，不通过亮红灯",
+      "comment": "检测通过亮绿灯",
       "elements": [
         {"type": "normally_open", "operand": "iQualityOK"},
         {"type": "coil", "operand": "oGreenLight"}
@@ -114,24 +130,37 @@
       ]
     },
     {
-      "title": "分拣顶出",
-      "comment": "不合格品顶出",
+      "title": "分拣顶出触发",
+      "comment": "不合格品置位顶出命令",
       "elements": [
         {"type": "normally_closed", "operand": "iQualityOK"},
         {"type": "normally_open", "operand": "iPartPresent"},
         {"type": "normally_closed", "operand": "iEjectFwd"},
         {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
+        {"type": "coil_set", "operand": "mEjectCmd"}
+      ]
+    },
+    {
+      "title": "顶杆前进物理输出",
+      "comment": "单一网络驱动顶杆前进，直连停止、急停与过载常闭保护",
+      "elements": [
+        {"type": "normally_open", "operand": "mEjectCmd"},
+        {"type": "normally_closed", "operand": "iEjectFwd"},
+        {"type": "normally_closed", "operand": "iStop"},
+        {"type": "normally_closed", "operand": "iEStop"},
+        {"type": "normally_closed", "operand": "iOverload"},
         {"type": "coil", "operand": "oEjectFwd"}
       ]
     },
     {
       "title": "顶杆复位",
-      "comment": "顶杆前进到位后退回",
+      "comment": "顶杆前进到位后退回并清除顶出命令",
       "elements": [
         {"type": "normally_open", "operand": "iEjectFwd"},
         {"type": "normally_closed", "operand": "iEjectBack"},
         {"type": "coil", "operand": "oEjectBack"},
-        {"type": "coil_reset", "operand": "oEjectFwd"}
+        {"type": "coil_reset", "operand": "mEjectCmd"}
       ]
     }
   ]

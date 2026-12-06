@@ -192,5 +192,129 @@ namespace TiaMcp.Tests
             Assert.True(valid.Ok);
             Assert.NotNull(valid.SnapshotId);
         }
+
+        [Fact]
+        public void Undo_RestoresTagSnapshotAfterUpsertAndDelete()
+        {
+            var snapDir = NewSnapshotDir();
+            var session = new FakeTiaSession();
+            session.Tags.Add(new TagInfo
+            {
+                TableName = "Default tag table",
+                Name = "oExistingMotor",
+                DataType = "Bool",
+                LogicalAddress = "%Q0.0",
+                Comment = "主电机",
+            });
+            var snapshots = new SnapshotManager(snapDir);
+            var pipeline = new GuardedWritePipeline(session, snapshots, "demo_V21.ap21");
+
+            // 1. 新增标签后回滚 → 删除新增标签，绝不触发 WriteBlock
+            var insertRes = pipeline.WriteTag(new TagWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                Action = "upsert",
+                TableName = "Default tag table",
+                TagName = "oTempValve",
+                DataType = "Bool",
+                LogicalAddress = "%Q0.1",
+            });
+            Assert.True(insertRes.Ok);
+            Assert.Contains(session.Tags, t => t.Name == "oTempValve");
+            var journalAfterInsert = snapshots.ReadJournal();
+            Assert.EndsWith(".json", journalAfterInsert[^1].PayloadFile, StringComparison.OrdinalIgnoreCase);
+
+            var undoInsert = pipeline.Undo("demo_V21.ap21", insertRes.SnapshotId);
+            Assert.True(undoInsert.Ok);
+            Assert.True(undoInsert.Restored);
+            Assert.DoesNotContain(session.Tags, t => t.Name == "oTempValve");
+            Assert.Single(session.Tags, t => t.Name == "oExistingMotor");
+            Assert.Equal(0, session.WriteBlockCalls);
+
+            // 2. 更新已有标签后回滚 → 恢复原地址与类型
+            var updateRes = pipeline.WriteTag(new TagWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                Action = "upsert",
+                TableName = "Default tag table",
+                TagName = "oExistingMotor",
+                DataType = "Int",
+                LogicalAddress = "%QW2",
+                Comment = "已修改",
+            });
+            Assert.True(updateRes.Ok);
+
+            var undoUpdate = pipeline.Undo("demo_V21.ap21", updateRes.SnapshotId);
+            Assert.True(undoUpdate.Ok);
+            var restoredAfterUpdate = Assert.Single(session.Tags, t => t.Name == "oExistingMotor");
+            Assert.Equal("Bool", restoredAfterUpdate.DataType);
+            Assert.Equal("%Q0.0", restoredAfterUpdate.LogicalAddress);
+            Assert.Equal("主电机", restoredAfterUpdate.Comment);
+            Assert.Equal(0, session.WriteBlockCalls);
+
+            // 3. 删除已有标签后回滚 → 重建原标签
+            var deleteRes = pipeline.WriteTag(new TagWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                Action = "delete",
+                TableName = "Default tag table",
+                TagName = "oExistingMotor",
+            });
+            Assert.True(deleteRes.Ok);
+            Assert.Empty(session.Tags);
+
+            var undoDelete = pipeline.Undo("demo_V21.ap21", deleteRes.SnapshotId);
+            Assert.True(undoDelete.Ok);
+            var restoredAfterDelete = Assert.Single(session.Tags, t => t.Name == "oExistingMotor");
+            Assert.Equal("%Q0.0", restoredAfterDelete.LogicalAddress);
+            Assert.Equal(0, session.WriteBlockCalls);
+        }
+
+        [Fact]
+        public void WriteBlock_RejectsLineEditsWhenSourceFormatMismatchesRequestFormat()
+        {
+            var session = new FakeTiaSession();
+            const string originalXml = "<Document><Engineering version=\"V21\" /><SW.Blocks.FB ID=\"0\" /></Document>";
+            session.WriteBlock("demo_V21.ap21", "ConveyorLadFB", "xml", originalXml);
+            var writesBefore = session.WriteBlockCalls;
+
+            var pipeline = new GuardedWritePipeline(session, new SnapshotManager(NewSnapshotDir()), "demo_V21.ap21");
+            var res = pipeline.WriteBlock(new BlockWriteRequest
+            {
+                ProjectPath = "demo_V21.ap21",
+                BlockName = "ConveyorLadFB",
+                Format = "scl",
+                Edits = new List<BlockLineEdit>
+                {
+                    new BlockLineEdit { StartLine = 1, EndLine = 1, NewText = "// corrupted" }
+                },
+            });
+
+            Assert.False(res.Ok);
+            Assert.Equal("FORMAT_MISMATCH", res.Error?.Code);
+            Assert.Equal(originalXml, session.Blocks["ConveyorLadFB"].Source);
+            Assert.Equal(writesBefore, session.WriteBlockCalls);
+        }
+
+        [Fact]
+        public void TiaOpennessSession_WritesUtf8WithoutBomAndRequiresRunningProcessByDefault()
+        {
+            var tmpFile = Path.Combine(Path.GetTempPath(), $"tiamcp_bom_{Guid.NewGuid():N}.scl");
+            try
+            {
+                TiaOpennessSession.WriteBlockPayloadFile(tmpFile, "FUNCTION_BLOCK \"FB1\"\nBEGIN\nEND_FUNCTION_BLOCK");
+                var bytes = File.ReadAllBytes(tmpFile);
+                Assert.True(bytes.Length >= 3);
+                Assert.False(bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF);
+            }
+            finally
+            {
+                if (File.Exists(tmpFile))
+                    File.Delete(tmpFile);
+            }
+
+            var ex = TiaOpennessSession.CreateMissingTiaProcessException();
+            Assert.Contains("请先打开 TIA Portal V21 工程", ex.Message);
+        }
     }
 }

@@ -7,11 +7,12 @@ import math
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from plc_runtime_mcp.config import SafetyBitAddressConfig
 from plc_runtime_mcp.safety.fuse import PersistentFuse
 from plc_runtime_mcp.safety.interlock import (
     EstopLatch,
@@ -23,6 +24,7 @@ from plc_runtime_mcp.safety.shadow_sim import FORBIDDEN_PATTERNS, is_forbidden_t
 _logger = logging.getLogger(__name__)
 
 BitReader = Callable[[str], bool | None]
+AsyncBitReader = Callable[[str], Awaitable[bool | None]]
 
 CONFIRM_PATTERNS: tuple[str, ...] = (
     r".*MOTOR.*",
@@ -52,13 +54,18 @@ class WriteValidator:
         fuse: PersistentFuse,
         write_confirm: bool = True,
         bit_reader: BitReader | None = None,
+        async_bit_reader: AsyncBitReader | None = None,
         estop_latch: EstopLatch | None = None,
+        safety_bit_overrides: str | dict[str, SafetyBitAddressConfig] | None = None,
     ) -> None:
         self._lock = threading.RLock()
-        self._store = InterlockRuleStore(rules_path)
+        self._store = InterlockRuleStore(
+            rules_path, safety_bit_overrides=safety_bit_overrides
+        )
         self._fuse = fuse
         self._write_confirm = write_confirm
         self._bit_reader: BitReader | None = bit_reader
+        self._async_bit_reader: AsyncBitReader | None = async_bit_reader
         self._estop_latch = estop_latch or EstopLatch()
         self._last_write_time: dict[str, float] = {}
 
@@ -81,20 +88,64 @@ class WriteValidator:
     def set_bit_reader(self, reader_fn: BitReader | None) -> None:
         self._bit_reader = reader_fn
 
+    def set_async_bit_reader(self, reader_fn: AsyncBitReader | None) -> None:
+        self._async_bit_reader = reader_fn
+
     def resolve_s7_write_address(self, address: str) -> S7AddressMapping | None:
         return self._store.resolve_s7_write_address(address)
 
-    def _prefetch_required_bits(self, tag_name: str) -> dict[str, bool | None]:
+    def resolve_safety_bit_address(
+        self, bit_name: str, *, protocol: str | None = None
+    ) -> str:
+        return self._store.resolve_safety_bit(bit_name, protocol=protocol)
+
+    def _prefetch_required_bits(
+        self, tag_name: str, *, protocol: str | None = None
+    ) -> dict[str, bool | None]:
         """在锁外执行安全位网络 I/O 读取，避免阻塞并发校验。"""
         if self._bit_reader is None:
             return {}
         states: dict[str, bool | None] = {}
-        for bit_addr in self._store.required_bits_for(tag_name):
+        for bit_symbol in self._store.required_bits_for(tag_name):
+            resolved_addr = self.resolve_safety_bit_address(
+                bit_symbol, protocol=protocol
+            )
             try:
-                states[bit_addr] = self._bit_reader(bit_addr)
+                states[bit_symbol] = self._bit_reader(resolved_addr)
             except Exception as exc:
-                _logger.error("安全位读取异常: %r: %s", bit_addr, exc)
-                states[bit_addr] = None
+                _logger.error(
+                    "安全位读取异常: %r (mapped=%r): %s",
+                    bit_symbol,
+                    resolved_addr,
+                    exc,
+                )
+                states[bit_symbol] = None
+        return states
+
+    async def _prefetch_required_bits_async(
+        self, tag_name: str, *, protocol: str | None = None
+    ) -> dict[str, bool | None]:
+        """异步在锁外预取安全位状态（支持 async_bit_reader 与同步 bit_reader）。"""
+        if self._async_bit_reader is None and self._bit_reader is None:
+            return {}
+        states: dict[str, bool | None] = {}
+        for bit_symbol in self._store.required_bits_for(tag_name):
+            resolved_addr = self.resolve_safety_bit_address(
+                bit_symbol, protocol=protocol
+            )
+            try:
+                if self._async_bit_reader is not None:
+                    states[bit_symbol] = await self._async_bit_reader(resolved_addr)
+                elif self._bit_reader is not None:
+                    states[bit_symbol] = self._bit_reader(resolved_addr)
+            except Exception as exc:
+                _logger.error(
+                    "异步安全位读取异常: %r (mapped=%r): %s",
+                    bit_symbol,
+                    resolved_addr,
+                    exc,
+                )
+                states[bit_symbol] = None
         return states
 
     def validate(
@@ -104,11 +155,41 @@ class WriteValidator:
         current_value: Any = None,
         *,
         operator: str = "ai-agent",
+        protocol: str | None = None,
     ) -> ValidationResult:
-        prefetched_bits = self._prefetch_required_bits(tag_name)
+        prefetched_bits = self._prefetch_required_bits(tag_name, protocol=protocol)
         with self._lock:
             return self._validate_locked(
-                tag_name, value, current_value, prefetched_bits, operator=operator
+                tag_name,
+                value,
+                current_value,
+                prefetched_bits,
+                has_bit_reader=self._bit_reader is not None,
+                operator=operator,
+            )
+
+    async def validate_async(
+        self,
+        tag_name: str,
+        value: Any,
+        current_value: Any = None,
+        *,
+        operator: str = "ai-agent",
+        protocol: str | None = None,
+    ) -> ValidationResult:
+        prefetched_bits = await self._prefetch_required_bits_async(
+            tag_name, protocol=protocol
+        )
+        with self._lock:
+            return self._validate_locked(
+                tag_name,
+                value,
+                current_value,
+                prefetched_bits,
+                has_bit_reader=(
+                    self._async_bit_reader is not None or self._bit_reader is not None
+                ),
+                operator=operator,
             )
 
     def _validate_locked(
@@ -118,6 +199,7 @@ class WriteValidator:
         current_value: Any,
         prefetched_bits: dict[str, bool | None],
         *,
+        has_bit_reader: bool,
         operator: str,
     ) -> ValidationResult:
         # 0. 互锁规则配置未加载 → fail-closed
@@ -153,7 +235,12 @@ class WriteValidator:
 
         # 3. 互锁规则校验（require_bits / min / max / cooldown）
         rule_failure = self._check_interlock_rules(
-            tag_name, value, numeric_value, prefetched_bits, operator=operator
+            tag_name,
+            value,
+            numeric_value,
+            prefetched_bits,
+            has_bit_reader=has_bit_reader,
+            operator=operator,
         )
         if rule_failure is not None:
             return rule_failure
@@ -198,13 +285,14 @@ class WriteValidator:
         numeric_value: float | None,
         prefetched_bits: dict[str, bool | None],
         *,
+        has_bit_reader: bool,
         operator: str,
     ) -> ValidationResult | None:
         tag_key = tag_name.upper()
         rules = self._store.rules_for(tag_name)
         for rule in rules:
             if rule.require_bits:
-                if self._bit_reader is None:
+                if not has_bit_reader:
                     self._fuse.record_error("缺少安全位 bit_reader", operator=operator)
                     return ValidationResult(
                         False,
@@ -264,6 +352,7 @@ class WriteValidator:
 
 
 __all__ = [
+    "AsyncBitReader",
     "BitReader",
     "CONFIRM_PATTERNS",
     "FORBIDDEN_PATTERNS",

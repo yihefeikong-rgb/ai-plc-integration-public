@@ -185,19 +185,27 @@
     },
     {
       "title": "前进输出",
-      "comment": "前进状态驱动电机正转",
+      "comment": "前进状态驱动电机正转（直连急停、过载与反转互锁）",
       "elements": [
         {
           "type": "normally_open",
           "operand": "bStateFwd"
         },
         {
-          "type": "coil",
-          "operand": "bForwardOut"
+          "type": "normally_closed",
+          "operand": "bEmergencyStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "bOverload"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "bReverseOut"
         },
         {
           "type": "coil",
-          "operand": "bRunning"
+          "operand": "bForwardOut"
         }
       ]
     },
@@ -243,15 +251,53 @@
     },
     {
       "title": "后退输出",
-      "comment": "后退状态驱动电机反转",
+      "comment": "后退状态驱动电机反转（直连急停、过载与正转互锁）",
       "elements": [
         {
           "type": "normally_open",
           "operand": "bStateRev"
         },
         {
+          "type": "normally_closed",
+          "operand": "bEmergencyStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "bOverload"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "bForwardOut"
+        },
+        {
           "type": "coil",
           "operand": "bReverseOut"
+        }
+      ]
+    },
+    {
+      "title": "运行指示输出",
+      "comment": "单一网络输出运行指示（消除双线圈冲突并串联安全保护）",
+      "elements": [
+        {
+          "type": "normally_open",
+          "operand": "bSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "bEmergencyStop"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "bOverload"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "bFaultLatch"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "bCycleDone"
         },
         {
           "type": "coil",

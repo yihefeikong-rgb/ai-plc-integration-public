@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using TiaMcp.Contracts;
 using TiaMcp.Server.Openness;
 
@@ -13,25 +14,40 @@ namespace TiaMcp.Server.Safety
     /// </summary>
     public sealed class GuardedWritePipeline
     {
+        private static readonly JsonSerializerOptions TagSnapshotJsonOpts = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+        };
+
         private readonly ITiaSession _session;
         private readonly SnapshotManager _snapshots;
         private readonly string? _configuredProjectPath;
+        private readonly bool _allowDefaultProjectFallback;
 
         public GuardedWritePipeline(
             ITiaSession session,
             SnapshotManager snapshots,
-            string? configuredProjectPath = null)
+            string? configuredProjectPath = null,
+            bool allowDefaultProjectFallback = false)
         {
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
             _configuredProjectPath = configuredProjectPath;
+            _allowDefaultProjectFallback = allowDefaultProjectFallback;
+        }
+
+        private string ResolveProjectPath(string? requestPath)
+        {
+            if (!string.IsNullOrWhiteSpace(requestPath))
+                return requestPath!.Trim();
+            if (!string.IsNullOrWhiteSpace(_configuredProjectPath))
+                return _configuredProjectPath!;
+            return _allowDefaultProjectFallback ? CommandValidator.ApprovedProjectFileName : string.Empty;
         }
 
         public BlockWriteResult WriteBlock(BlockWriteRequest request)
         {
-            var projectPath = string.IsNullOrWhiteSpace(request.ProjectPath)
-                ? (_configuredProjectPath ?? string.Empty)
-                : request.ProjectPath;
+            var projectPath = ResolveProjectPath(request.ProjectPath);
 
             var (projOk, projErr) = CommandValidator.ValidateProjectPath(projectPath, _configuredProjectPath);
             if (!projOk)
@@ -71,12 +87,29 @@ namespace TiaMcp.Server.Safety
                     return FailBlock(request.BlockName, "OPTIMISTIC_LOCK_CONFLICT", hashErr!);
             }
 
-            // 3. 计算写入内容（支持整块覆盖或精准行级 edits）
+            // 3. 校验格式并计算写入内容（支持整块覆盖或精准行级 edits）
+            var format = string.IsNullOrWhiteSpace(request.Format) ? "scl" : request.Format.Trim().ToLowerInvariant();
+            if (format != "scl" && format != "xml")
+                return FailBlock(request.BlockName, "INVALID_FORMAT", $"不支持的块格式: {request.Format}（仅允许 scl 或 xml）");
+
             string newContent;
             if (request.Edits != null && request.Edits.Count > 0)
             {
                 if (!existing.Exists)
                     return FailBlock(request.BlockName, "BLOCK_NOT_FOUND", "精准行编辑要求目标块已存在");
+
+                var existingFormat = string.IsNullOrWhiteSpace(existing.Format)
+                    ? "scl"
+                    : existing.Format.Trim().ToLowerInvariant();
+                if (!string.Equals(existingFormat, format, StringComparison.OrdinalIgnoreCase))
+                {
+                    return FailBlock(
+                        request.BlockName,
+                        "FORMAT_MISMATCH",
+                        $"行级编辑格式不匹配：目标块 {request.BlockName} 实际格式为 {existingFormat}，请求格式为 {format}，禁止执行行编辑"
+                    );
+                }
+
                 try
                 {
                     newContent = CommandValidator.ApplyLineEdits(existing.Source, request.Edits);
@@ -94,8 +127,6 @@ namespace TiaMcp.Server.Safety
             {
                 return FailBlock(request.BlockName, "EMPTY_CONTENT", "必须提供 content 或 edits");
             }
-
-            var format = string.IsNullOrWhiteSpace(request.Format) ? "scl" : request.Format.Trim().ToLowerInvariant();
 
             // 4. 捕获写入前编译基线错误数 + 持久化写前快照
             var baselineCompile = _session.Compile(projectPath);
@@ -158,9 +189,7 @@ namespace TiaMcp.Server.Safety
 
         public TagWriteResult WriteTag(TagWriteRequest request)
         {
-            var projectPath = string.IsNullOrWhiteSpace(request.ProjectPath)
-                ? (_configuredProjectPath ?? string.Empty)
-                : request.ProjectPath;
+            var projectPath = ResolveProjectPath(request.ProjectPath);
 
             var (projOk, projErr) = CommandValidator.ValidateProjectPath(projectPath, _configuredProjectPath);
             if (!projOk)
@@ -241,9 +270,7 @@ namespace TiaMcp.Server.Safety
 
         public Ob1WireResult WireFbToOb1(Ob1WireRequest request)
         {
-            var projectPath = string.IsNullOrWhiteSpace(request.ProjectPath)
-                ? (_configuredProjectPath ?? string.Empty)
-                : request.ProjectPath;
+            var projectPath = ResolveProjectPath(request.ProjectPath);
 
             var (projOk, projErr) = CommandValidator.ValidateProjectPath(projectPath, _configuredProjectPath);
             if (!projOk)
@@ -291,9 +318,7 @@ namespace TiaMcp.Server.Safety
 
         public UndoResult Undo(string projectPath, string? snapshotId = null)
         {
-            var resolvedPath = string.IsNullOrWhiteSpace(projectPath)
-                ? (_configuredProjectPath ?? string.Empty)
-                : projectPath;
+            var resolvedPath = ResolveProjectPath(projectPath);
 
             var (projOk, projErr) = CommandValidator.ValidateProjectPath(resolvedPath, _configuredProjectPath);
             if (!projOk)
@@ -315,10 +340,107 @@ namespace TiaMcp.Server.Safety
                 };
             }
 
+            var operation = (record.Operation ?? string.Empty).Trim().ToLowerInvariant();
+            if (operation == "tia_tag_write" || operation == "tia_tag_delete")
+            {
+                return UndoTagSnapshot(resolvedPath, record, content);
+            }
+
+            if (operation == "tia_block_write" || string.IsNullOrEmpty(operation))
+            {
+                if (record.ExistedBefore)
+                    _session.WriteBlock(resolvedPath, record.TargetName, record.Format, content ?? string.Empty);
+                else
+                    _session.DeleteBlock(resolvedPath, record.TargetName);
+
+                _snapshots.MarkUndone(record.SnapshotId);
+                return new UndoResult
+                {
+                    Ok = true,
+                    SnapshotId = record.SnapshotId,
+                    TargetName = record.TargetName,
+                    Restored = true,
+                };
+            }
+
+            return new UndoResult
+            {
+                Ok = false,
+                SnapshotId = record.SnapshotId,
+                TargetName = record.TargetName,
+                Error = new ErrorModel
+                {
+                    Code = "UNSUPPORTED_UNDO_OPERATION",
+                    Message = $"不支持回滚的操作类型: {record.Operation}",
+                },
+            };
+        }
+
+        private UndoResult UndoTagSnapshot(string projectPath, SnapshotRecord record, string? content)
+        {
+            List<TagInfo>? previousTags;
+            try
+            {
+                var raw = string.IsNullOrWhiteSpace(content) ? "[]" : content!;
+                previousTags = JsonSerializer.Deserialize<List<TagInfo>>(raw, TagSnapshotJsonOpts);
+            }
+            catch (JsonException ex)
+            {
+                return new UndoResult
+                {
+                    Ok = false,
+                    SnapshotId = record.SnapshotId,
+                    TargetName = record.TargetName,
+                    Error = new ErrorModel
+                    {
+                        Code = "CORRUPT_TAG_SNAPSHOT",
+                        Message = $"标签快照反序列化失败: {ex.Message}",
+                    },
+                };
+            }
+
+            previousTags ??= new List<TagInfo>();
+            var previousTag = previousTags.FirstOrDefault(
+                t => string.Equals(t.Name, record.TargetName, StringComparison.OrdinalIgnoreCase)
+            );
+
             if (record.ExistedBefore)
-                _session.WriteBlock(resolvedPath, record.TargetName, record.Format, content ?? string.Empty);
+            {
+                if (previousTag == null)
+                {
+                    return new UndoResult
+                    {
+                        Ok = false,
+                        SnapshotId = record.SnapshotId,
+                        TargetName = record.TargetName,
+                        Error = new ErrorModel
+                        {
+                            Code = "TAG_NOT_IN_SNAPSHOT",
+                            Message = $"标签快照缺少原标签定义: {record.TargetName}",
+                        },
+                    };
+                }
+
+                _session.UpsertTag(projectPath, new TagWriteRequest
+                {
+                    ProjectPath = projectPath,
+                    Action = "upsert",
+                    TableName = string.IsNullOrWhiteSpace(previousTag.TableName) ? "Default tag table" : previousTag.TableName,
+                    TagName = previousTag.Name,
+                    DataType = previousTag.DataType,
+                    LogicalAddress = previousTag.LogicalAddress,
+                    Comment = previousTag.Comment,
+                });
+            }
             else
-                _session.DeleteBlock(resolvedPath, record.TargetName);
+            {
+                var tableName = previousTags.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.TableName))?.TableName
+                    ?? _session.ReadTags(projectPath)
+                        .FirstOrDefault(t => string.Equals(t.Name, record.TargetName, StringComparison.OrdinalIgnoreCase))?.TableName
+                    ?? "Default tag table";
+
+                _session.DeleteTag(projectPath, tableName, record.TargetName);
+            }
 
             _snapshots.MarkUndone(record.SnapshotId);
             return new UndoResult

@@ -144,22 +144,22 @@
       ]
     },
     {
-      "title": "红色报警灯",
-      "comment": "报警未确认时亮红灯",
+      "title": "红色报警灯置位",
+      "comment": "报警未确认时点亮红灯",
       "elements": [
         {
           "type": "normally_open",
           "operand": "mAlarmLatch"
         },
         {
-          "type": "coil",
+          "type": "coil_set",
           "operand": "oRedLight"
         }
       ]
     },
     {
-      "title": "蜂鸣器",
-      "comment": "报警时响，消音停",
+      "title": "蜂鸣器置位",
+      "comment": "报警且未消音时鸣响",
       "elements": [
         {
           "type": "normally_open",
@@ -170,7 +170,7 @@
           "operand": "iAck"
         },
         {
-          "type": "coil",
+          "type": "coil_set",
           "operand": "oBuzzer"
         }
       ]
@@ -190,19 +190,73 @@
       ]
     },
     {
-      "title": "测试模式",
-      "comment": "测试按键亮所有灯",
+      "title": "测试模式置位",
+      "comment": "测试按键亮红灯与蜂鸣器",
       "elements": [
         {
           "type": "normally_open",
           "operand": "iTest"
         },
         {
-          "type": "coil",
+          "type": "coil_set",
           "operand": "oRedLight"
         },
         {
-          "type": "coil",
+          "type": "coil_set",
+          "operand": "oBuzzer"
+        }
+      ]
+    },
+    {
+      "title": "红色报警灯复位",
+      "comment": "无报警且非测试时熄灭红灯",
+      "elements": [
+        {
+          "type": "normally_closed",
+          "operand": "mAlarmLatch"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iTest"
+        },
+        {
+          "type": "coil_reset",
+          "operand": "oRedLight"
+        }
+      ]
+    },
+    {
+      "title": "蜂鸣器消音复位",
+      "comment": "按下消音且非测试时停止蜂鸣器",
+      "elements": [
+        {
+          "type": "normally_open",
+          "operand": "iAck"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iTest"
+        },
+        {
+          "type": "coil_reset",
+          "operand": "oBuzzer"
+        }
+      ]
+    },
+    {
+      "title": "无报警蜂鸣器复位",
+      "comment": "无报警且非测试时熄灭蜂鸣器",
+      "elements": [
+        {
+          "type": "normally_closed",
+          "operand": "mAlarmLatch"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iTest"
+        },
+        {
+          "type": "coil_reset",
           "operand": "oBuzzer"
         }
       ]

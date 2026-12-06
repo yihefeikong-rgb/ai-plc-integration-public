@@ -40,7 +40,13 @@ namespace TiaMcp.Server.Tools
             return _session.SaveOrArchive(resolved, action, archiveDir);
         }
 
-        private string ResolveProjectPath(string? overridePath) =>
-            !string.IsNullOrWhiteSpace(overridePath) ? overridePath!.Trim() : (_options.ProjectPath ?? string.Empty);
+        private string ResolveProjectPath(string? overridePath)
+        {
+            if (!string.IsNullOrWhiteSpace(overridePath))
+                return overridePath!.Trim();
+            if (!string.IsNullOrWhiteSpace(_options.ProjectPath))
+                return _options.ProjectPath!;
+            return _options.FakeSession ? CommandValidator.ApprovedProjectFileName : string.Empty;
+        }
     }
 }

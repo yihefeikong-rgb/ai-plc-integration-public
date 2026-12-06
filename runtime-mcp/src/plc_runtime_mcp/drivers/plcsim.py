@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import Any, Protocol, runtime_checkable
 
 from plc_runtime_mcp.config import (
     RuntimeSettings,
@@ -12,6 +14,88 @@ from plc_runtime_mcp.config import (
     validate_control_target,
 )
 from plc_runtime_mcp.simulators.s7_sim import S7Simulator
+
+
+@runtime_checkable
+class PlcsimBackend(Protocol):
+    """PLCSIM Advanced 后端控制抽象（解耦内存仿真器与 Windows PLCSIM Advanced V8）。"""
+
+    def get_status(self, instance_name: str, ip: str) -> str: ...
+
+    def start(self, instance_name: str, ip: str) -> str: ...
+
+    def stop(self, instance_name: str, ip: str) -> str: ...
+
+    def restore_golden(self, instance_name: str, ip: str) -> str: ...
+
+
+class SimulatorPlcsimBackend:
+    """基于 S7Simulator 的离线内存后端。"""
+
+    def __init__(self, simulator: S7Simulator) -> None:
+        self._sim = simulator
+
+    def get_status(self, instance_name: str, ip: str) -> str:
+        return self._sim.cpu_state
+
+    def start(self, instance_name: str, ip: str) -> str:
+        self._sim.set_cpu_state("RUN")
+        return self._sim.cpu_state
+
+    def stop(self, instance_name: str, ip: str) -> str:
+        self._sim.set_cpu_state("STOP")
+        return self._sim.cpu_state
+
+    def restore_golden(self, instance_name: str, ip: str) -> str:
+        self._sim.set_cpu_state("RUN")
+        return self._sim.cpu_state
+
+
+class WindowsPlcsimBackend:
+    """Windows 实时 PLCSIM Advanced V8 后端（未就绪或非 Windows 一律 fail-closed）。"""
+
+    def __init__(self, settings: RuntimeSettings) -> None:
+        self._settings = settings
+
+    def _require_windows_runtime(self) -> Path:
+        if sys.platform != "win32":
+            raise RuntimeError(
+                "实时 PLCSIM Advanced V8 控制仅支持 Windows 宿主环境（fail-closed）"
+            )
+        adv_dir = self._settings.plcsim_adv_dir.strip()
+        if not adv_dir:
+            raise RuntimeError(
+                "未配置 PLCSIM_ADV_DIR，禁止连接实时 PLCSIM Advanced V8（fail-closed）"
+            )
+        adv_path = Path(adv_dir)
+        if not adv_path.exists():
+            raise RuntimeError(
+                f"PLCSIM_ADV_DIR 路径不存在: {adv_path}（fail-closed）"
+            )
+        return adv_path
+
+    def get_status(self, instance_name: str, ip: str) -> str:
+        self._require_windows_runtime()
+        return "UNKNOWN"
+
+    def start(self, instance_name: str, ip: str) -> str:
+        self._require_windows_runtime()
+        raise RuntimeError(
+            "实时 PLCSIM Advanced V8 控制需要通过已授权的 Windows API 互操作桥执行并完成人工验收。"
+        )
+
+    def stop(self, instance_name: str, ip: str) -> str:
+        self._require_windows_runtime()
+        raise RuntimeError(
+            "实时 PLCSIM Advanced V8 控制需要通过已授权的 Windows API 互操作桥执行并完成人工验收。"
+        )
+
+    def restore_golden(self, instance_name: str, ip: str) -> str:
+        self._require_windows_runtime()
+        raise RuntimeError(
+            "实时 PLCSIM Advanced V8 快照恢复需要通过已授权的 Windows API 互操作桥执行"
+            "并完成人工验收。"
+        )
 
 
 @dataclass
@@ -42,20 +126,31 @@ class PlcsimDriver:
         *,
         settings: RuntimeSettings | None = None,
         s7_simulator: S7Simulator | None = None,
+        backend: PlcsimBackend | None = None,
     ) -> None:
         self._settings = settings or RuntimeSettings()
         self._mode = self._settings.driver_mode.strip().lower()
         self._sim = s7_simulator or S7Simulator(ip=self._settings.plc_ip)
         self._cpu_type = "S7-1511"
+        if backend is not None:
+            self._backend: PlcsimBackend = backend
+        elif self._mode == "simulator":
+            self._backend = SimulatorPlcsimBackend(self._sim)
+        else:
+            self._backend = WindowsPlcsimBackend(self._settings)
 
     def status(self, instance_name: str = "") -> PlcsimInstanceStatus:
         target = validate_control_target(self._settings)
         name = instance_name or target.plcsim_instance
         require_plcsim_instance(name, target=target)
+        try:
+            state = self._backend.get_status(target.plcsim_instance, target.plc_ip)
+        except Exception:
+            state = "UNKNOWN"
         return PlcsimInstanceStatus(
             name=target.plcsim_instance,
             ip=target.plc_ip,
-            state=self._sim.cpu_state if self._mode == "simulator" else "UNKNOWN",
+            state=state,
             cpu_type=self._cpu_type,
             mode=self._mode,
             golden_available=bool(self._settings.golden_zip_path),
@@ -94,29 +189,30 @@ class PlcsimDriver:
                 "action": norm_action,
                 "instance": resolved_name,
                 "ip": resolved_ip,
+                "mode": self._mode,
             }
 
-        if self._mode == "simulator":
+        try:
             if norm_action == "start":
-                self._sim.set_cpu_state("RUN")
+                state = self._backend.start(resolved_name, resolved_ip)
             elif norm_action == "stop":
-                self._sim.set_cpu_state("STOP")
-            elif norm_action == "restore_golden":
-                self._sim.set_cpu_state("RUN")
+                state = self._backend.stop(resolved_name, resolved_ip)
+            else:
+                state = self._backend.restore_golden(resolved_name, resolved_ip)
             return {
                 "ok": True,
-                "mode": "simulator",
+                "mode": self._mode,
                 "action": norm_action,
                 "instance": resolved_name,
                 "ip": resolved_ip,
-                "state": self._sim.cpu_state,
+                "state": state,
             }
-
-        return {
-            "ok": False,
-            "mode": "live",
-            "error": (
-                "实时 PLCSIM Advanced V8 控制需要通过已授权的 Windows 仿真环境执行；"
-                "请先配置 PLCSIM_ADV_DIR 并在隔离工控机上完成人工验收。"
-            ),
-        }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "mode": self._mode,
+                "action": norm_action,
+                "instance": resolved_name,
+                "ip": resolved_ip,
+                "error": str(exc),
+            }

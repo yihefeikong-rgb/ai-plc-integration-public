@@ -44,7 +44,9 @@ namespace TiaMcp.Contracts
                 Directory.CreateDirectory(_snapshotDir);
                 var id = $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid().ToString("N").Substring(0, 8)}";
                 var safeTarget = SanitizeFileName(targetName);
-                var ext = string.Equals(format, "xml", StringComparison.OrdinalIgnoreCase) ? "xml" : "scl";
+                var ext = string.Equals(format, "xml", StringComparison.OrdinalIgnoreCase)
+                    ? "xml"
+                    : (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase) ? "json" : "scl");
                 var payloadName = $"{id}_{safeTarget}.{ext}";
                 var payloadFullPath = Path.Combine(_snapshotDir, payloadName);
 

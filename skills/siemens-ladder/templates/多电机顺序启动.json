@@ -176,6 +176,10 @@
         },
         {
           "type": "normally_closed",
+          "operand": "iStopBtn"
+        },
+        {
+          "type": "normally_closed",
           "operand": "iOverload1"
         },
         {
@@ -210,6 +214,10 @@
         },
         {
           "type": "normally_closed",
+          "operand": "iStopBtn"
+        },
+        {
+          "type": "normally_closed",
           "operand": "iOverload2"
         },
         {
@@ -241,6 +249,10 @@
         {
           "type": "normally_open",
           "operand": "mSafetyOK"
+        },
+        {
+          "type": "normally_closed",
+          "operand": "iStopBtn"
         },
         {
           "type": "normally_closed",

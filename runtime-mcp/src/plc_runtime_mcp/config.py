@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import Any, cast
 from urllib.parse import urlparse
 
 from pydantic import Field
@@ -71,6 +73,98 @@ def parse_bool_flag(raw_value: str | bool | None, *, default: bool = False) -> b
 
 
 @dataclass(frozen=True)
+class SafetyBitAddressConfig:
+    """符号安全位到 S7 物理地址 / OPC UA NodeId 的映射条目。"""
+
+    symbol: str
+    s7: str | None = None
+    opcua: str | None = None
+    default: str | None = None
+
+    def resolve(self, protocol: str | None = None) -> str | None:
+        proto = (protocol or "").strip().lower()
+        if proto == "s7":
+            if self.s7:
+                return self.s7
+            if self.default and not self.default.lower().startswith("ns="):
+                return self.default
+            return None
+        if proto == "opcua":
+            if self.opcua:
+                return self.opcua
+            if self.default and self.default.lower().startswith(
+                ("ns=", "i=", "s=", "g=", "b=")
+            ):
+                return self.default
+            return None
+        return self.default or self.s7 or self.opcua
+
+
+def parse_safety_bit_addresses(raw_obj: object) -> dict[str, SafetyBitAddressConfig]:
+    """校验并解析 safety_bit_addresses 映射；格式非法时抛 ValueError（fail-closed）。"""
+    if raw_obj is None:
+        return {}
+    if isinstance(raw_obj, str):
+        stripped = raw_obj.strip()
+        if not stripped:
+            return {}
+        loaded: Any = json.loads(stripped)
+    else:
+        loaded = raw_obj
+
+    if not isinstance(loaded, dict):
+        raise ValueError("safety_bit_addresses 必须是映射对象")
+
+    raw_map = cast(dict[Any, Any], loaded)
+    parsed: dict[str, SafetyBitAddressConfig] = {}
+    for raw_symbol, entry_obj in raw_map.items():
+        if not isinstance(raw_symbol, str) or not raw_symbol.strip():
+            raise ValueError(f"safety_bit_addresses 包含无效符号名: {raw_symbol!r}")
+        symbol = raw_symbol.strip()
+        if isinstance(entry_obj, str):
+            addr = entry_obj.strip()
+            if not addr:
+                raise ValueError(f"safety_bit_addresses 地址不能为空: {symbol!r}")
+            parsed[symbol.upper()] = SafetyBitAddressConfig(symbol=symbol, default=addr)
+            continue
+
+        if not isinstance(entry_obj, dict):
+            raise ValueError(f"safety_bit_addresses 条目格式无效: {symbol!r}")
+
+        entry = cast(dict[Any, Any], entry_obj)
+        s7_val = entry.get("s7")
+        opcua_val = entry.get("opcua")
+        default_val = entry.get("address") or entry.get("node_id")
+
+        s7_addr = s7_val.strip() if isinstance(s7_val, str) and s7_val.strip() else None
+        opcua_addr = (
+            opcua_val.strip() if isinstance(opcua_val, str) and opcua_val.strip() else None
+        )
+        def_addr = (
+            default_val.strip()
+            if isinstance(default_val, str) and default_val.strip()
+            else None
+        )
+
+        if s7_val is not None and s7_addr is None:
+            raise ValueError(f"safety_bit_addresses[{symbol!r}].s7 必须为非空字符串")
+        if opcua_val is not None and opcua_addr is None:
+            raise ValueError(f"safety_bit_addresses[{symbol!r}].opcua 必须为非空字符串")
+        if s7_addr is None and opcua_addr is None and def_addr is None:
+            raise ValueError(
+                f"safety_bit_addresses[{symbol!r}] 至少需要配置 s7 / opcua / address 之一"
+            )
+
+        parsed[symbol.upper()] = SafetyBitAddressConfig(
+            symbol=symbol,
+            s7=s7_addr,
+            opcua=opcua_addr,
+            default=def_addr,
+        )
+    return parsed
+
+
+@dataclass(frozen=True)
 class ControlTarget:
     """已通过契约校验的受控 PLC 目标身份。"""
 
@@ -110,6 +204,7 @@ class RuntimeSettings(BaseSettings):
     )
     safety_write_confirm: str = Field(default="true", alias="SAFETY_WRITE_CONFIRM")
     interlock_rules_path: str = Field(default="", alias="INTERLOCK_RULES_PATH")
+    safety_bit_addresses: str = Field(default="", alias="SAFETY_BIT_ADDRESSES")
     audit_log_path: str = Field(default="", alias="AUDIT_LOG_PATH")
     fuse_state_path: str = Field(default="", alias="FUSE_STATE_PATH")
     audit_hmac_key: str = Field(default="", alias="AUDIT_HMAC_KEY")
@@ -165,6 +260,11 @@ class RuntimeSettings(BaseSettings):
 
     def resolved_ladder_schema_path(self) -> Path:
         return find_repo_root() / "contracts" / "ladder_spec.schema.json"
+
+    def parsed_safety_bit_addresses(self) -> dict[str, SafetyBitAddressConfig]:
+        if not self.safety_bit_addresses.strip():
+            return {}
+        return parse_safety_bit_addresses(self.safety_bit_addresses)
 
 
 def validate_control_target(settings: RuntimeSettings | None = None) -> ControlTarget:
