@@ -1,0 +1,196 @@
+{
+  "version": "2.0",
+  "description": "AI-PLC v2 MCP 工具注解与写闸门契约（tia-mcp 与 runtime-mcp 跨语言唯一真相源）",
+  "servers": {
+    "tia-mcp": {
+      "write_gate": "--allow-write",
+      "tools": {
+        "tia_project_inspect": {
+          "risk_level": "L0",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "tia_plc_read": {
+          "risk_level": "L0",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "tia_compile_check": {
+          "risk_level": "L0",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "tia_ladder_generate_xml": {
+          "risk_level": "L1",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "tia_block_write": {
+          "risk_level": "L2",
+          "default_registered": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          }
+        },
+        "tia_tag_write": {
+          "risk_level": "L2",
+          "default_registered": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          }
+        },
+        "tia_ob1_wire_fb": {
+          "risk_level": "L2",
+          "default_registered": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          }
+        },
+        "tia_project_save_or_archive": {
+          "risk_level": "L2",
+          "default_registered": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          }
+        },
+        "tia_undo": {
+          "risk_level": "L2",
+          "default_registered": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          }
+        }
+      }
+    },
+    "runtime-mcp": {
+      "write_gate": "PLC_ALLOW_WRITE=true",
+      "tools": {
+        "plc_lint_scl": {
+          "risk_level": "L1",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "plc_validate_ladder": {
+          "risk_level": "L1",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "plc_probe": {
+          "risk_level": "L0",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true
+          }
+        },
+        "plc_read_tags": {
+          "risk_level": "L0",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true
+          }
+        },
+        "plc_browse_nodes": {
+          "risk_level": "L0",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true
+          }
+        },
+        "plc_plcsim_status": {
+          "risk_level": "L0",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "plc_safety_status": {
+          "risk_level": "L0",
+          "default_registered": true,
+          "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        "plc_write_tags_safe": {
+          "risk_level": "L3",
+          "default_registered": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": true
+          }
+        },
+        "plc_plcsim_control": {
+          "risk_level": "L3",
+          "default_registered": false,
+          "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "openWorldHint": false
+          }
+        }
+      }
+    }
+  }
+}

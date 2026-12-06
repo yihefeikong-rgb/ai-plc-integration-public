@@ -1,0 +1,53 @@
+{
+  "mcpServers": {
+    "plc-runtime": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "./runtime-mcp",
+        "run",
+        "plc-runtime-mcp"
+      ],
+      "env": {
+        "PLC_ALLOW_WRITE": "false",
+        "PLC_TARGET_PROFILE": "isolated_plcsim_v21",
+        "PLCSIM_INSTANCE": "factoryio",
+        "PLCSIM_TARGET_IP": "192.168.0.1",
+        "TIA_VERSION": "V21",
+        "TIA_DEVICE_NAME": "S7-1500/ET200MP station_1",
+        "TIA_PROJECT_PATH": "${TIA_PROJECT_PATH}",
+        "SAFETY_MAX_CONSECUTIVE_ERRORS": "3",
+        "SAFETY_WRITE_CONFIRM": "true",
+        "AUDIT_HMAC_KEY": "${AUDIT_HMAC_KEY}"
+      }
+    },
+    "tia-portal-readonly": {
+      "command": "./tia-mcp/src/TiaMcp.Server/bin/Release/net48/TiaMcp.Server.exe",
+      "args": [
+        "--project-path",
+        "${TIA_PROJECT_PATH}"
+      ],
+      "env": {
+        "TIA_INSTALL_DIR": "${TIA_INSTALL_DIR}",
+        "TIA_VERSION": "V21",
+        "TIA_DEVICE_NAME": "S7-1500/ET200MP station_1"
+      }
+    },
+    "tia-portal-write-opt-in": {
+      "disabled": true,
+      "command": "./tia-mcp/src/TiaMcp.Server/bin/Release/net48/TiaMcp.Server.exe",
+      "args": [
+        "--allow-write",
+        "--project-path",
+        "${TIA_PROJECT_PATH}",
+        "--snapshot-dir",
+        "./.tia-snapshots"
+      ],
+      "env": {
+        "TIA_INSTALL_DIR": "${TIA_INSTALL_DIR}",
+        "TIA_VERSION": "V21",
+        "TIA_DEVICE_NAME": "S7-1500/ET200MP station_1"
+      }
+    }
+  }
+}

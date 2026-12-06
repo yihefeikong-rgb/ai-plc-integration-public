@@ -1,110 +1,62 @@
-# 环境变量（含 API Key）
+# 环境变量（含敏感密钥，禁止提交）
 .env
 .env.local
 .env.*.local
 
-# Python
+# Python & uv
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 venv/
 .venv/
-
-# Reasonix 内部配置
-.reasonix/
-
-# IDE
-.vscode/
-.idea/
-.codex/
-*.swp
-*.swo
-
-# 构建产物
-**/bin/
-**/obj/
-**/out/
-
-# TIA Portal 项目文件（大型二进制，版本控制外部）
-*.ap17
-*.ap18
-*.ap19
-*.bak
-
-# Docker 持久化数据
-**/data/
-!**/data/*.md
-!**/data/*.yml
-!**/data/*.json
-
-# 操作系统
-Thumbs.db
-.DS_Store
-
-# 日志
-*.log
-logs/
-
-# 内嵌 Git 仓库（独立版本控制）
-mcp-servers/tia-mcp/TiaUtilities/
-
-# 大型二进制安装包（不上传 GitHub）
-# 第三方参考资料（含 DeepSeek API Key，禁止提交）
-软件/
-
-# 空/临时文件
-python
-Python.Runtime.PythonException
-
-# 浏览器快照/临时测试文件
-snapshot_*.json
-# 仅忽略根目录的临时脚本；scripts/ 等子目录中的正式脚本不受影响
-/*.sh
-/*.ps1
-question_text.txt
-
-# 截屏文件
-clipboard_*.png
-
-# TIA 临时日志
-@AutomationLog.txt
-
-# Windows 保留设备名
-nul
-
-# 测试临时文件
 .pytest_cache/
-/test_*.py           # 仅根目录的临时测试文件
-test_storage/
+.ruff_cache/
 .coverage
 coverage.xml
 
-# PLCSIM keeper PID 文件
+# .NET / C# 构建产物
+**/bin/
+**/obj/
+**/out/
+*.user
+*.suo
+
+# TIA Portal 工程二进制与快照
+*.ap17
+*.ap18
+*.ap19
+*.ap21
+*.zap21
+*.bak
+.tia-snapshots/
+@AutomationLog.txt
+
+# 日志与运行态状态
+*.log
+logs/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
 *.pid
 
-# 审查报告（本地生成，不提交）
-审查报告_*.md
-
-# Electron 构建产物
-release/
-
-# Deep Research 中间产物
-research_*
-
-# Weave AI 会话缓存
-.weave/
-mcp-servers/tiacommander-mcp/
-
-# OpenCode AI 工具缓存
-.opencode/
-
-# Bridge 运行态产物（每次闭环生成，不纳入版本控制）
-.plans/ai-plc-integration/bridge/runs/
-
-# Claude Code 本地配置（不纳入版本控制）
+# 本地工具缓存 / IDE / 个人数据
+.vscode/
+.idea/
+.codex/
 .claude/
-
-# Lighthouse 性能报告（每次跑都变，不 tracked）
-docs/frontend/lighthouse-report.html
-docs/frontend/lighthouse-report.json
+.codegraph/
+.dsh/
+.zcode/
+.reasonix/
+.weave/
+.opencode/
+_archive/
+软件/
+data/
+plc-programs/
+*.swp
+*.swo
+Thumbs.db
+.DS_Store
+nul

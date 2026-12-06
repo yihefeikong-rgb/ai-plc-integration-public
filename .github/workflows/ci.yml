@@ -1,0 +1,39 @@
+name: AI-PLC v2 Offline CI
+
+on:
+  push:
+    branches: [master, main, v2]
+  pull_request:
+
+jobs:
+  runtime-mcp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runtime-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Sync dependencies
+        run: uv sync
+      - name: Ruff lint
+        run: uv run ruff check .
+      - name: Pyright strict type check
+        run: uv run pyright
+      - name: Pytest offline regression suite
+        run: uv run pytest -v
+
+  tia-mcp:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tia-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build solution
+        run: dotnet build TiaMcp.sln
+      - name: Run offline xUnit tests
+        run: dotnet test TiaMcp.sln --no-build --verbosity normal

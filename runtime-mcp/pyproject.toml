@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "plc-runtime-mcp"
+version = "2.0.0"
+description = "AI-PLC v2 unified multi-protocol PLC runtime, SafetyGate, static linters, and offline simulators MCP server"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=1.10.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "pyyaml>=6.0.2",
+    "jsonschema>=4.23.0",
+]
+
+[project.optional-dependencies]
+protocols = [
+    "python-snap7>=2.0.0",
+    "asyncua>=1.1.5",
+    "pymodbus>=3.7.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.8.0",
+    "pyright>=1.1.390",
+    "types-PyYAML>=6.0.12",
+    "types-jsonschema>=4.23.0",
+]
+
+[project.scripts]
+plc-runtime-mcp = "plc_runtime_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plc_runtime_mcp"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+include = ["src", "tests"]
+reportMissingTypeStubs = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q"

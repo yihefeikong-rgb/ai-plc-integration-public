@@ -1,16 +1,23 @@
 {
   "mcpServers": {
-    "tiacommander": {
+    "plc-runtime": {
       "type": "stdio",
-      "command": "D:\\claude code xiangmu\\AI 接入PLC\\mcp-servers\\tiacommander-mcp\\TiaCommander.exe",
-      "args": []
-    },
-    "plc-mcp-bridge": {
-      "type": "stdio",
-      "command": "python",
+      "command": "uv",
       "args": [
-        "mcp-servers/plc-mcp-bridge/server.py"
-      ]
+        "--directory",
+        "./runtime-mcp",
+        "run",
+        "plc-runtime-mcp"
+      ],
+      "env": {
+        "PLC_ALLOW_WRITE": "false",
+        "PLC_DRIVER_MODE": "simulator"
+      }
+    },
+    "tia-portal": {
+      "type": "stdio",
+      "command": "./tia-mcp/src/TiaMcp.Server/bin/Debug/net48/TiaMcp.Server.exe",
+      "args": []
     }
   }
 }

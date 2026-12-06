@@ -1,0 +1,50 @@
+# AI-PLC v2 风险分级定义（L0-L4 跨语言唯一真相源）
+version: "2.0"
+
+levels:
+  L0:
+    name: "L0_READ_ONLY"
+    description: "纯只读查询与环境/连通性探测，无任何副作用，默认注册"
+    default_registered: true
+    requires_write_gate: false
+    requires_backup: false
+    requires_confirmation: false
+    default_disabled: false
+
+  L1:
+    name: "L1_OFFLINE_VERIFY"
+    description: "离线静态校验与 XML/代码生成（不修改 TIA 项目与 PLC），默认注册"
+    default_registered: true
+    requires_write_gate: false
+    requires_backup: false
+    requires_confirmation: false
+    default_disabled: false
+
+  L2:
+    name: "L2_TIA_EDIT"
+    description: "TIA Portal 工程态修改（必须显式 --allow-write、F-Block 禁写、写前快照与编译失败自动回滚）"
+    default_registered: false
+    requires_write_gate: true
+    write_gate_flag: "--allow-write"
+    requires_backup: true
+    requires_confirmation: false
+    default_disabled: false
+
+  L3:
+    name: "L3_SIM_CONTROL"
+    description: "隔离仿真运行态写入与 PLCSIM 控制（必须显式 PLC_ALLOW_WRITE=true、目标强绑定、互锁/限幅/影子/熔断/HMAC 审计与回读核验）"
+    default_registered: false
+    requires_write_gate: true
+    write_gate_env: "PLC_ALLOW_WRITE=true"
+    requires_backup: true
+    requires_confirmation: true
+    default_disabled: false
+
+  L4:
+    name: "L4_REAL_DEVICE"
+    description: "真实产线 PLC 控制写入（默认硬禁用，未经独立安全认证不得开启）"
+    default_registered: false
+    requires_write_gate: true
+    requires_backup: true
+    requires_confirmation: true
+    default_disabled: true

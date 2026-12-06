@@ -1,0 +1,60 @@
+# ==============================================================================
+# AI-PLC v2 受控目标配置模板（纯环境变量驱动，严禁硬编码本机绝对路径）
+# 复制为 config/target.yaml 或通过环境变量覆盖
+# ==============================================================================
+
+target:
+  # 唯一允许的控制配置档（默认仅允许隔离 PLCSIM V21 仿真环境）
+  profile: "${PLC_TARGET_PROFILE:isolated_plcsim_v21}"
+  tia_version: "${TIA_VERSION:V21}"
+  # 示例: /path/to/demo_V21.ap21 或 %USERPROFILE%\tia-projects\demo_V21\demo_V21.ap21
+  project_path: "${TIA_PROJECT_PATH:}"
+  plcsim_instance: "${PLCSIM_INSTANCE:factoryio}"
+  plc_ip: "${PLCSIM_TARGET_IP:192.168.0.1}"
+  device_name: "${TIA_DEVICE_NAME:S7-1500/ET200MP station_1}"
+
+tia:
+  # TIA Portal V21 安装目录（如 C:\Program Files\Siemens\Automation\Portal V21）
+  install_dir: "${TIA_INSTALL_DIR:}"
+  # 编译/导出/快照目录（默认相对工作区 .tia-snapshots）
+  snapshot_dir: "${TIA_SNAPSHOT_DIR:.tia-snapshots}"
+
+runtime:
+  # 运行时写闸门：默认 false（仅注册 L0/L1 只读与静态校验工具）
+  allow_write: "${PLC_ALLOW_WRITE:false}"
+  # L4 真实产线设备默认硬禁用
+  allow_real_device: false
+  # 协议连接参数
+  s7:
+    rack: 0
+    slot: 1
+    port: 102
+  opcua:
+    port: 4840
+    security_string: "${OPCUA_SECURITY_STRING:}"
+  modbus:
+    host: "${MODBUS_HOST:127.0.0.1}"
+    port: 502
+    timeout_sec: 3.0
+  melsec:
+    host: "${MELSEC_HOST:127.0.0.1}"
+    port: 5000
+    series: "${MELSEC_SERIES:FX}"
+
+simulation:
+  backend: "${PLCSIM_BACKEND:advanced}"
+  advanced_install_dir: "${PLCSIM_ADV_DIR:}"
+  golden_zip_path: "${GOLDEN_ZIP_PATH:}"
+  storage_path: "${GOLDEN_STORAGE_PATH:}"
+  factory_io:
+    install_dir: "${FACTORY_IO_DIR:}"
+    driver_mode: "${FIO_DRIVER_MODE:plcsim}"
+    io_offset_input: 10
+    io_offset_output: 10
+
+safety:
+  interlock_rules: "config/interlock-rules.yml"
+  max_consecutive_errors: "${SAFETY_MAX_CONSECUTIVE_ERRORS:3}"
+  write_confirm: "${SAFETY_WRITE_CONFIRM:true}"
+  audit_log_path: "${AUDIT_LOG_PATH:logs/audit.log}"
+  fuse_state_path: "${FUSE_STATE_PATH:logs/fuse_state.json}"

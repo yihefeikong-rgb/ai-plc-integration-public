@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net48;net8.0</TargetFrameworks>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <PlatformTarget Condition="'$(TargetFramework)' == 'net48'">x64</PlatformTarget>
+    <!-- 唯一支持的 TIA 版本，禁止硬编码本机 D:\ 路径；通过 TIA_INSTALL_DIR 或 MSBuild -p:TiaInstallDir 注入 -->
+    <TiaVersion Condition="'$(TiaVersion)' == ''">V21</TiaVersion>
+    <TiaInstallDir Condition="'$(TiaInstallDir)' == '' and '$(TIA_INSTALL_DIR)' != ''">$(TIA_INSTALL_DIR)</TiaInstallDir>
+    <TiaInstallDir Condition="'$(TiaInstallDir)' == '' and Exists('C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48\Siemens.Engineering.Base.dll')">C:\Program Files\Siemens\Automation\Portal V21</TiaInstallDir>
+    <HasTiaOpenness Condition="'$(TargetFramework)' == 'net48' and '$(TiaInstallDir)' != '' and Exists('$(TiaInstallDir)\PublicAPI\V21\net48\Siemens.Engineering.Base.dll') and Exists('$(TiaInstallDir)\PublicAPI\V21\net48\Siemens.Engineering.Step7.dll')">true</HasTiaOpenness>
+    <DefineConstants Condition="'$(HasTiaOpenness)' == 'true'">$(DefineConstants);HAS_TIA_OPENNESS</DefineConstants>
+  </PropertyGroup>
+
+  <Target Name="ValidateTargetVersion" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(TiaVersion)' != 'V21'" Text="tia-mcp 仅支持 TIA Portal V21，禁止切换版本。" />
+  </Target>
+
+  <!-- Openness API 要求：引用的 Siemens DLL 不得复制到输出目录 -->
+  <Target Name="CleanSiemensDlls" AfterTargets="Build" Condition="'$(TargetFramework)' == 'net48'">
+    <ItemGroup>
+      <SiemensFilesToDelete Include="$(TargetDir)Siemens.Engineering*.dll" />
+      <SiemensFilesToDelete Include="$(TargetDir)Siemens.Engineering*.pdb" />
+    </ItemGroup>
+    <Delete Files="@(SiemensFilesToDelete)" />
+  </Target>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TiaMcp.Contracts\TiaMcp.Contracts.csproj" />
+    <ProjectReference Include="..\TiaMcp.CartGen\TiaMcp.CartGen.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(HasTiaOpenness)' == 'true'">
+    <Reference Include="Siemens.Engineering.Base">
+      <HintPath>$(TiaInstallDir)\PublicAPI\V21\net48\Siemens.Engineering.Base.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Siemens.Engineering.Step7">
+      <HintPath>$(TiaInstallDir)\PublicAPI\V21\net48\Siemens.Engineering.Step7.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
